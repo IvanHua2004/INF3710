@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>INF3710 – Notes animées</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#e6e9ee);--mute:light-dark(#5a6070,#9aa2b1);--line:light-dark(#cfd4dc,#2f3642);--wr:light-dark(#c1121f,#ff5a5f)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Literata,Georgia,serif}
+main{max-width:760px;margin:0 auto;padding:48px 20px}
+h1{font-size:clamp(32px,6vw,46px);line-height:1.05;margin:0 0 8px}
+p{color:var(--mute);margin:0 0 28px}
+ul{list-style:none;padding:0;margin:0;display:grid;gap:12px}
+a{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:12px;align-items:baseline;padding:16px 18px;border:1.5px solid var(--line);border-radius:10px;color:var(--ink);text-decoration:none}
+a:hover,a:focus-visible{border-color:var(--ink)}
+b{color:var(--wr)}
+span small{display:block;color:var(--mute);font-size:15px}
+</style>
+</head>
+<body>
+<main>
+<h1>INF3710 · Fichiers et bases de données</h1>
+<p>Notes animées, séance par séance.</p>
+<ul>
+<li><a href="seance7.html"><b>Séance 7</b><span>Intro aux index<small>Tri par décalage, index dense et clairsemé, index à plusieurs niveaux, arbre B+</small></span></a></li>
+<li><a href="seance8.html"><b>Séance 8</b><span>Traitement des requêtes<small>Plan physique, pipeline, boucles imbriquées, tri externe, tri-fusion, hachage, index, zig-zag</small></span></a></li>
+<li><a href="seance9-10.html"><b>Séances 9 et 10</b><span>Transactions<small>Concurrence, ACID, niveaux d'isolation, sérialisabilité, 2PL, interblocages, journalisation et récupération</small></span></a></li>
+<li><a href="seance11.html"><b>Séance 11</b><span>Optimisation des requêtes<small>Plans logiques et physiques, coûts, programmation dynamique, estimation de cardinalité, règles</small></span></a></li>
+<li><a href="exercices.html"><b>Examen final</b><span>Exercices de préparation<small>5 questions avec solutions : SQL, plan logique, isolation, sérialisabilité et 2PL, récupération</small></span></a></li>
+</ul>
+</main>
+</body>
+</html>

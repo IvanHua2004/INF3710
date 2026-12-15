@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>INF3710 Séance 8 – Traitement des requêtes</title>
+<meta name="claude:search" content="Notes animées de la séance 8 de bases de données sur le traitement des requêtes : plan physique, matérialisé contre pipeline, scan, jointures par boucles et blocs imbriqués, tri par fusion externe, jointure tri-fusion, jointure par hachage, index et jointure zig-zag. Chaque exemple des diapos est une animation pas à pas où les blocs et tuples glissent d'une étape à l'autre, avec un compteur d'E/S.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#e6e9ee);--mute:light-dark(#5a6070,#9aa2b1);--line:light-dark(#cfd4dc,#2f3642);--card:light-dark(#f5f6f8,#171b22);--rd:light-dark(#0b4f8a,#5aa6ea);--wr:light-dark(#c1121f,#ff5a5f);--rdt:light-dark(#e3eef8,#132a40);--wrt:light-dark(#fbe5e6,#3a1519);--hit:#ffe27a;--ok:light-dark(#1d7a3a,#5cc77d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Literata,Georgia,serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+main{max-width:980px;margin:0 auto;padding:0 18px 90px}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:40px 0 12px}
+h2{font-size:27px;line-height:1.15;margin:60px 0 8px;padding-top:18px;border-top:2px solid var(--ink)}
+h3{font-size:19px;margin:26px 0 6px}
+p,li{max-width:70ch}.mute{color:var(--mute)}
+code{font-family:ui-monospace,Menlo,monospace;font-size:.86em;background:var(--card);padding:1px 5px;border-radius:4px}
+pre{font-family:ui-monospace,Menlo,monospace;font-size:14px;line-height:1.5;background:var(--card);padding:12px 14px;border-radius:8px;overflow-x:auto}
+.rd{color:var(--rd);font-weight:600}.wr{color:var(--wr);font-weight:600}.ok{color:var(--ok);font-weight:600}
+.f{font-style:italic;white-space:nowrap}
+html{scroll-padding-top:16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+
+<style>
+.lead{font-size:20px;max-width:62ch}
+.rule{background:var(--card);border-left:4px solid var(--wr);padding:14px 18px;margin:18px 0;border-radius:0 8px 8px 0}
+.part{font-size:15px;color:var(--wr);font-weight:700;margin:56px 0 -40px}
+.toc{display:grid;gap:4px;margin:14px 0 0;padding:0;list-style:none;font-size:15px}.toc a{color:var(--rd)}
+.toc b{display:block;margin-top:8px;font-size:16px}
+</style>
+<h1>INF3710 · Séance 8<br>Traitement des requêtes</h1>
+<p class="lead">Comment un SGBD <b>exécute</b> un plan de requête, et avec quels <b>algorithmes</b> : scan, jointures, tri, hachage et index. On compare les algorithmes par leur nombre d'<b>E/S</b>.</p>
+<div class="rule">Dans les animations : <span class="rd">bleu = lecture / bloc chargé</span>, <span class="wr">rouge = écriture ou tuple courant</span>, <mark style="background:var(--hit)">jaune = résultat</mark>. Utilise <b>Suivant</b> ou <b>Lecture auto</b>.</div>
+<ul class="toc">
+<li><b>Partie I — Architecture du traitement des requêtes</b></li>
+<li><a href="#comp">Rappel : étapes de compilation</a> · <a href="#exec">Exécuteur de requêtes</a> · <a href="#mat">Matérialisé vs pipeline</a> · <a href="#iter">Itérateur vs bloc à la fois</a></li>
+<li><b>Partie II — Opérateurs et algorithmes fondamentaux</b></li>
+<li><a href="#hyp">Hypothèses et notation</a> · <a href="#scan">Scan et boucles imbriquées</a> · <a href="#tri">Tri externe et tri-fusion</a> · <a href="#hash">Hachage</a> · <a href="#idx">Index</a> · <a href="#plan">Choisir un plan physique</a></li>
+</ul>
+
+<style>
+.anim{border:1.5px solid var(--line);border-radius:12px;padding:14px;margin:16px 0 24px}
+.anim h4{margin:0 0 10px;font-size:16px}
+.qs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border-radius:8px;border:1.5px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:3px solid var(--rd);outline-offset:2px}
+button:disabled{opacity:.35;cursor:default}
+button.on{background:var(--ink);color:var(--bg)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.io{margin-left:auto;font-size:15px;border:1.5px solid var(--wr);color:var(--wr);border-radius:8px;padding:6px 12px;white-space:nowrap}
+.io b{font-size:20px}
+.pos{font-size:13px;color:var(--mute)}
+.msg{min-height:56px;margin:10px 0 0;padding:10px 12px;background:var(--card);border-radius:8px;max-width:none}
+.stage{position:relative;width:100%;overflow:hidden}
+.sc{position:absolute;left:0;top:0;transform-origin:0 0}
+.el{position:absolute;left:0;top:0;transition:transform .75s cubic-bezier(.45,0,.2,1),width .75s cubic-bezier(.45,0,.2,1),height .75s cubic-bezier(.45,0,.2,1),opacity .5s,background-color .35s,border-color .35s,color .35s,box-shadow .35s}
+.box{border:1.5px solid var(--ink);border-radius:8px;background:var(--bg);z-index:1}
+.box.read{border-color:var(--rd);background:var(--rdt);box-shadow:0 0 0 2px var(--rd)}
+.box.write{border-color:var(--wr);background:var(--wrt);box-shadow:0 0 0 2px var(--wr)}
+.box.area{border:1.5px dashed var(--line);background:transparent;z-index:0}
+.box.mem{border:1.5px dashed var(--wr);background:transparent;z-index:0}
+.box.disk{border:1.5px dashed var(--rd);background:transparent;z-index:0;border-radius:14px}
+.box.op{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-size:13px;line-height:1.2;border-radius:22px;padding:2px 8px}
+.box.op b{display:block;font-size:14px}
+.box.tmp{border:1.5px dashed var(--wr);background:transparent;z-index:0}
+.box.cell{border:1px solid var(--ink);border-radius:0;background:transparent;z-index:0}
+.box.fill{background:var(--ink)}
+.box.part{border-color:var(--ok)}
+.box.frame{border-radius:4px}
+.chip{display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:5px;background:var(--bg);font-size:14px;z-index:2;white-space:nowrap;overflow:hidden;padding:0 6px}
+.chip.hit{background:var(--hit);color:#10131a;font-weight:700;border-color:#c9a300}
+.chip.new{border:2px solid var(--wr);font-weight:700}
+.chip.del{color:var(--wr);text-decoration:line-through;text-decoration-thickness:2px;border-color:var(--wr)}
+.chip.rd{border:2px solid var(--rd);background:var(--rdt)}
+.chip.ptr{border:0;background:transparent;color:var(--rd);font-size:22px;padding:0}
+.chip.dim{color:var(--mute);border-style:dashed;background:transparent}
+.chip .cur{color:var(--wr);font-weight:700}
+.tx{font-size:13px;color:var(--mute);white-space:nowrap;z-index:3}
+.tx.b{color:var(--ink);font-weight:600;font-size:14px}
+.tx.r{color:var(--wr);font-weight:700}
+.tx.g{color:var(--ok);font-weight:700}
+.tx.bl{color:var(--rd);font-weight:700}
+.ln{height:0;border-top:1.5px solid currentColor;color:var(--mute);transform-origin:0 0;z-index:0}
+.ln::after{content:"";position:absolute;right:-1px;top:-5.5px;border-left:9px solid currentColor;border-top:4.5px solid transparent;border-bottom:4.5px solid transparent}
+.ln.on{color:var(--ok);border-top-width:3px}.ln.on::after{top:-7px}
+.ln.no::after{display:none}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:14px;margin:12px 0}
+.card{background:var(--card);border-radius:10px;padding:14px 16px;font-size:16px}
+.card h3{margin:0 0 6px;font-size:17px}
+.card ul{margin:0;padding-left:18px}
+.form{display:block;text-align:center;font-size:19px;margin:12px 0;padding:10px;background:var(--card);border-radius:8px}
+details{background:var(--card);border-radius:8px;padding:10px 14px;margin:10px 0}
+summary{cursor:pointer;font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:10px 0}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}
+</style>
+
+<p class="part">PARTIE I</p>
+<h2 id="comp">Rappel : étapes de compilation</h2>
+<style>
+.flow{display:flex;flex-wrap:wrap;gap:6px 4px;align-items:center;font-size:14px;margin:14px 0}
+.flow span{border:1.5px solid var(--ink);border-radius:20px;padding:4px 12px;background:var(--bg)}
+.flow span.o{border-color:var(--wr);color:var(--wr);font-weight:600}
+.flow i{font-style:normal;color:var(--mute)}
+.flow small{color:var(--rd);font-weight:600}
+</style>
+<p>Une requête SQL passe par plusieurs étapes avant d'être exécutée :</p>
+<div class="flow"><span>Texte SQL</span><i>→</i><span>Parseur syntaxique</span><i>→</i><small>AST</small><i>→</i><span>Parseur sémantique</span><i>→</i><span>Normaliseur</span><i>→</i><span>Traducteur du plan logique</span><i>→</i><small>Plan logique</small><i>→</i><span>Optimiseur</span><i>→</i><span>Traducteur du plan physique</span><i>→</i><small>Plan physique</small><i>→</i><span class="o">Exécuteur de requête</span><i>→</i><span>Résultat</span></div>
+<p>Aujourd'hui, on regarde la dernière étape : l'<b>exécuteur</b>.</p>
+
+<h2 id="exec">Exécuteur (processeur) de requêtes</h2>
+<p>C'est le composant qui <b>exécute un plan physique</b> : un arbre d'<b>opérateurs</b> qui manipulent des fichiers et des tuples pour produire la sortie demandée. Les opérateurs mettent en œuvre deux éléments essentiels :</p>
+<ol><li>les <b>méthodes d'accès aux données</b> (FileScan, IndexScan…) ;</li><li>les <b>algorithmes de traitement</b> (HashJoin…).</li></ol>
+<p>Plus un système a d'opérateurs, plus il peut assembler de plans de requêtes (c'est-à-dire d'algorithmes) différents.</p>
+<pre>SELECT cid
+FROM Client C
+  JOIN Commande O ON C.cid = O.cid
+  JOIN Produit  P ON O.pid = P.pid
+WHERE P.nom = 'BookA';</pre>
+<div class="anim" id="a-plan"><h4>Architecture du plan physique (simplifiée) : les tuples circulent des feuilles vers la racine</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<p class="mute" style="font-size:14px">Dans les diapos, IndexScan sort « P1 BookA », mais la commande O1 a le produit P2. Pour que P.pid = O.pid fonctionne, l'animation utilise P2.</p>
+<p>Plusieurs conceptions existent. Les choix les plus populaires : <b>push vs pull</b> (pas simulé), <b>matérialisé vs en pipeline</b>, et <b>modèle d'itérateur (Volcano) vs par bloc à la fois</b>.</p>
+
+<h2 id="mat">Matérialisé vs en pipeline</h2>
+<div class="two">
+<div class="card"><h3>Matérialisé</h3><ul><li>Tous les opérateurs sont <b>bloquants</b> : ils matérialisent toutes leurs entrées sur disque ou dans des tampons temporaires.</li><li><span class="ok">Simple</span> à implémenter.</li><li>Les anciens SGBD l'utilisaient ; c'est maintenant <span class="wr">obsolète</span>.</li></ul></div>
+<div class="card"><h3>En pipeline</h3><ul><li>Quand c'est possible, les opérateurs traitent 1 ou plusieurs tuples à la fois et les transmettent au parent.</li><li><span class="ok">Plus efficace</span> : pas d'écriture ni de lecture de fichiers temporaires.</li><li><span class="wr">Pas toujours possible</span> : pour un ORDER BY, il faut voir tous les tuples avant de trier.</li></ul></div>
+</div>
+<div class="anim" id="a-mat"><h4>Requête : les cid des clients nommés Alice</h4>
+<div class="qs"><button data-q="m" class="on">Matérialisé</button><button data-q="p">En pipeline</button></div>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+
+<h2 id="iter">Modèle d'itérateur vs par bloc à la fois</h2>
+<div class="two">
+<div class="card"><h3>Modèle d'itérateur (Volcano)</h3><ul><li>Par Goetz Graefe (1990), architecte principal de MS SQL Server.</li><li>Récupère les données des enfants <b>un tuple à la fois</b>.</li><li>Exemple : PostgreSQL.</li></ul></div>
+<div class="card"><h3>Par bloc à la fois</h3><ul><li>Récupère beaucoup de tuples à la fois, par exemple <b>1024 à 2048</b>.</li><li>Meilleure utilisation du CPU et moins d'appels de fonctions virtuelles.</li></ul></div>
+</div>
+
+<p class="part">PARTIE II</p>
+<h2 id="hyp">Hypothèses : coûts et notation</h2>
+<ul>
+<li>En algorithmique, on mesure souvent le temps en cycles CPU. Dans les SGBD, la plupart des algorithmes sont <b>linéaires ou quasi linéaires</b> (avec des facteurs en O(log |R|)).</li>
+<li>On utilise le <b>coût en E/S</b>, parce que les SGBD sont des systèmes basés sur le disque.</li>
+<li><b>Avertissement 1 :</b> c'est une simplification pour étudier le comportement général.</li>
+<li><b>Avertissement 2 :</b> tous ces algorithmes existent dans de vrais systèmes, et chacun a des cas où il est préféré.</li>
+</ul>
+<p>Contexte : un opérateur o traite 1 ou 2 tables (scan, jointure…). Les tables sont sur disque, mais <b>o s'exécute en mémoire</b>.</p>
+<table>
+<tbody>
+<tr><td>Relations · tuples</td><td><span class="f">R, S</span> · <span class="f">r, s</span></td></tr>
+<tr><td>Nombre de tuples</td><td><span class="f">|R|, |S|</span></td></tr>
+<tr><td>Nombre de blocs disque</td><td><span class="f">B(R), B(S)</span></td></tr>
+<tr><td>Blocs (frames) de mémoire disponibles</td><td><span class="f">M</span></td></tr>
+<tr><td>Métrique de coût</td><td>nombre d'E/S (et parfois nombre de blocs mémoire requis)</td></tr>
+</tbody></table>
+<p class="mute" style="font-size:15px">On suppose un stockage orienté ligne : toutes les valeurs d'un tuple sont dans le même bloc.</p>
+
+<h2 id="scan">Opérateurs basés sur le scan</h2>
+<h3>Parcours de table</h3>
+<p>Scan de R, avec éventuellement une <b>sélection</b> ou une <b>projection sans élimination des doublons</b>.</p>
+<ul><li><b>E/S : B(R).</b> Optimisation : arrêter tôt si c'est une recherche par clé.</li><li><b>Mémoire : 2 blocs</b> (1 pour l'entrée, 1 pour le tampon de sortie). Plus de mémoire n'améliore pas les E/S.</li><li>On <b>ne compte pas</b> les E/S pour écrire le résultat. C'est pareil pour tous les algorithmes.</li></ul>
+<div class="anim" id="a-scan"><h4>Scan de R avec sélection (1 bloc = 2 tuples)</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io">E/S : <b>0</b></span></div></div>
+
+<h3>Jointure par boucles imbriquées (R ⨝<sub>c</sub> S)</h3>
+<pre>Pour chaque bloc de R et pour chaque r dans le bloc :
+    Pour chaque bloc de S et pour chaque s dans le bloc :
+        Sortir rs si c est vrai sur r et s</pre>
+<ul><li>R est la table <b>externe</b>, S la table <b>interne</b>. Aucune autre opération que le parcours de table.</li><li><b>E/S : B(R) + |R| · B(S).</b> Les blocs de R vont en mémoire une seule fois ; ceux de S, |R| fois.</li><li><b>Mémoire : 3 blocs.</b></li><li>Terriblement lent (quadratique). Mais nécessaire pour un <b>produit cartésien</b> ou une condition « difficile », comme <code>WHERE sqrt(R.A * S.B) &gt; 5</code>.</li></ul>
+<p><b>Amélioration, la jointure par blocs imbriqués :</b> on compare chaque bloc de R à chaque bloc de S (tous les tuples du bloc d'un coup). <b>E/S : B(R) + B(R) · B(S)</b>, même mémoire.</p>
+<p><b>Encore mieux : utiliser toute la mémoire.</b> On charge autant de blocs de R que possible (M − 2), et on passe S bloc par bloc.</p>
+<div class="form">E/S = B(R) + ⌈B(R) / (M − 2)⌉ · B(S) &nbsp;≈&nbsp; B(R) · B(S) / M &nbsp;·&nbsp; mémoire : M</div>
+<div class="anim" id="a-nlj"><h4>Simulation : R = 2 blocs (r1…r4), S = 3 blocs (s1…s6), 1 bloc = 2 tuples</h4>
+<div class="qs"><button data-q="base" class="on">Boucles imbriquées (M = 3)</button><button data-q="bloc">Blocs imbriqués (M = 3)</button><button data-q="mem">Avec plus de mémoire (M = 4)</button></div>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io">E/S : <b>0</b></span></div></div>
+<p class="mute" style="font-size:14px">Les diapos 118 et 125 écrivent la formule des blocs imbriqués avec |R|, mais le calcul (2 + 2 · 3 = 8) utilise B(R). La diapo 131 écrit S(R) au lieu de B(S).</p>
+<details><summary>Exercice : quelle table choisir comme table externe ?</summary><p>La <b>plus petite</b>. Avec E/S = B(R) + ⌈B(R)/(M − 2)⌉ · B(S), le nombre de passes sur la table interne dépend de B(R) : moins la table externe a de blocs, moins on relit l'autre. Si elle tient entièrement en mémoire, on lit chaque table une seule fois.</p></details>
+
+<h2 id="tri">Opérateurs basés sur le tri</h2>
+<p>La plupart des opérateurs d'un SGBD ont besoin soit de <b>trier</b>, soit de <b>hacher</b> les tables d'entrée. Si ces deux opérations sont rapides, robustes et évolutives, on a une base solide. <b>Point clé : continuer à optimiser ces algorithmes.</b></p>
+<h3>Tri avec mémoire limitée</h3>
+<p>Un opérateur doit trier R (table de base ou intermédiaire, par exemple pour ORDER BY), mais il n'a que M blocs de mémoire, avec <b>M ≪ B(R)</b>. Ce n'est pas rare. Comment trier si les données ne tiennent pas en mémoire ?</p>
+<p><b>Tri par fusion externe</b> (comme le tri par fusion en mémoire, qui fusionne des séquences de taille 2, 4, 8, … |R|) :</p>
+<ul><li><b>Phase 0 :</b> lire M blocs de R à la fois, les trier, écrire une séquence de <b>niveau 0</b>.</li><li><b>Phase 1 :</b> fusionner <b>M − 1</b> séquences de niveau 0 à la fois (le dernier bloc sert de sortie), écrire une séquence de niveau 1.</li><li><b>Phase 2, …</b> : pareil, jusqu'à la <b>phase finale</b> qui produit une seule séquence triée.</li></ul>
+<div class="anim" id="a-sort"><h4>Exemple : M = 3 blocs, 1 bloc = 1 nombre, entrée 1, 7, 4, 5, 2, 8, 9, 6, 3</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io">E/S : <b>0</b></span></div></div>
+<h3>Analyse des coûts d'E/S</h3>
+<ul><li>Phase 0 : <b>2 · B(R)</b> E/S (tout lire, tout écrire). Elle produit ⌈B(R)/M⌉ séquences de niveau 0.</li><li>Chaque phase de fusion : aussi <b>2 · B(R)</b> E/S.</li><li>Nombre de phases : 1 + ⌈log<sub>M−1</sub> ⌈B(R)/M⌉⌉.</li></ul>
+<div class="form">Total E/S = 2 B(R) · (1 + ⌈log<sub>M−1</sub> ⌈B(R)/M⌉⌉) &nbsp;≈&nbsp; 2 B(R) · log<sub>M</sub> B(R)</div>
+<p>Dans l'exemple : B(R) = 9, M = 3, donc 1 + ⌈log₂ 3⌉ = 3 phases et 2 · 9 · 3 = <b>54 E/S</b>. Plus M est grand, moins ça coûte : si M = B(R), le coût est 2 B(R).</p>
+<h3>Opérateurs qui utilisent le tri</h3>
+<ul><li><b>Tri pur</b> : ORDER BY.</li><li><b>Union, différence, intersection, jointure</b> de R et S avec une condition d'égalité (R.A = S.B) : on parcourt les deux relations « en tandem », comme dans l'étape de fusion.</li><li><b>Group-By et agrégation</b> (exercice : comment le faire avec un tri ?), et <b>DISTINCT</b>.</li></ul>
+<details><summary>Exercice : Group-By et agrégation avec un tri</summary><p>On trie sur les colonnes du GROUP BY : tous les tuples d'un même groupe deviennent <b>consécutifs</b>. On parcourt ensuite le résultat une fois, en accumulant l'agrégat (SUM, COUNT…) tant que la clé du groupe ne change pas, et on sort une ligne à chaque changement de clé. DISTINCT est le même principe, sans agrégat.</p></details>
+
+<h3>Jointure par tri-fusion (Sort-Merge), R ⨝<sub>R.A = S.B</sub> S</h3>
+<pre>Trier R et S sur leurs attributs de jointure.
+r, s = premiers tuples de R et S
+Répéter jusqu'à ce que R ou S soit épuisé :
+    si r.A &gt; s.B : s = prochain tuple de S
+    sinon si r.A &lt; s.B : r = prochain tuple de R
+    sinon : produire tous les tuples correspondants ; r, s = prochains dans R et S</pre>
+<div class="anim" id="a-sm"><h4>Exemple de la diapo (R et S déjà triés)</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<p><b>E/S :</b> dépend du nombre de tuples correspondants. Cas courant (chaque r correspond à 1 s) : <b>tri + O(B(R) + B(S))</b>. Pire cas (tous les r et s se joignent) : <b>B(R) · B(S)</b>.</p>
+
+<h2 id="hash">Opérateurs basés sur le hachage</h2>
+<p>Jointure d'égalité R(X, A) ⋈ S(B, Y) où A = B. Soit h une fonction de hachage vers 1, …, k. <b>Si r et s se joignent (r[A] = s[B]), alors h(r[A]) = h(s[B]).</b></p>
+<p>Pourquoi c'est utile ? On peut <b>partitionner</b> R en R₁ … R<sub>k</sub> (en hachant sur A) et S en S₁ … S<sub>k</sub> (en hachant sur B). Chaque partition est beaucoup plus petite (elle peut tenir en mémoire), et les tuples de R<sub>i</sub> ne peuvent se joindre qu'avec ceux de S<sub>i</sub>. Sur disque, c'est un algorithme efficace.</p>
+<div class="anim" id="a-grid"><h4>Représentation visuelle : quelles paires (r, s) faut-il comparer ?</h4>
+<div class="qs"><button data-q="nlj" class="on">Boucle imbriquée</button><button data-q="hash">Hachage</button></div>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<h3>Algorithme de jointure par hachage (externe)</h3>
+<pre>Choisir k &lt; M   (il faut 1 bloc de sortie en mémoire par partition, plus 1 pour lire)
+Phase 1 : partitionner R et S en k partitions avec h
+Phase 2 : pour i = 1, …, k :
+    lire Ri et Si en mémoire ; jointure par hachage en mémoire
+    (construire une table de hachage de Ri, puis sonder avec les tuples de Si)</pre>
+<ul><li><b>Côté de construction</b> (build, R) et <b>côté de sondage</b> (probe, S). Les systèmes prennent la plus petite table (estimée) comme côté de construction : la table de hachage est plus rapide à construire et à interroger.</li><li>Le côté de sondage n'a pas besoin de mémoire : on peut simplement faire défiler S.</li><li>On conseille souvent une <b>autre fonction de hachage</b> pour la table en mémoire de la phase 2.</li><li>Chaque partition prend environ B(R)/k blocs.</li></ul>
+<div class="anim" id="a-hj"><h4>Exemple ajouté : les mêmes R et S que la tri-fusion, h(v) = v mod 3, donc k = 3</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<div class="form">E/S = 3 · (B(R) + B(S))</div>
+<p><b>Phase 1 :</b> lire B(R) + B(S) pour partitionner, et écrire les partitions (B(R) + B(S)). <b>Phase 2 :</b> relire B(R) + B(S) pour joindre. On suppose qu'il n'y a pas de cas particulier (comme une partition énorme) et que tout se fait en deux phases.</p>
+<p><b>Et si R<sub>i</sub> ne tient pas en mémoire ?</b> On le relit et on le <b>repartitionne</b>. Mais au pire, toutes les valeurs de A ou B sont identiques et on ne peut pas faire de partitions utiles : les systèmes échouent alors, ou passent à des solutions plus lentes.</p>
+
+<h2 id="idx">Algorithmes utilisant des index</h2>
+<h3>Sélection à l'aide d'un index</h3>
+<ul><li><b>Égalité</b> σ<sub>A=v</sub>(R) : un index arbre B+ ou un index de hachage sur R(A).</li><li><b>Intervalle</b> σ<sub>A&gt;v</sub>(R) : un index <b>ordonné</b> (arbre B+) sur R(A). Un index de hachage ne marche pas.</li><li>Un index sur R(A, B) est utile aussi. Mais un index sur R(B, A) <b>non</b> : les valeurs de A y sont dispersées.</li></ul>
+<h3>Index vs scan de table</h3>
+<p><span class="ok">L'index gagne clairement :</span> pour une égalité sur une colonne <b>unique</b> (clé primaire), l'index garantit 1 E/S, alors qu'un scan peut coûter B(R) ; pour un intervalle avec un index <b>clusterisé</b>, on ne lit que les blocs qui contiennent les réponses.</p>
+<p><span class="wr">MAIS</span>, pour σ<sub>A&gt;v</sub>(R) avec un index secondaire <b>non clusterisé</b>, il faut suivre un pointeur par tuple. Si 20 % des tuples satisfont la condition (ça peut arriver même avec une égalité) :</p>
+<style>
+.vs{display:grid;gap:8px;margin:12px 0}
+.vs .r{display:grid;grid-template-columns:9em minmax(0,1fr) 5.5em;gap:10px;align-items:center;font-size:15px}
+.vs .t{height:20px;border-radius:3px}
+.vs b{text-align:right}
+</style>
+<div class="vs" id="vs"></div>
+<p class="mute" style="font-size:14px">Exemple ajouté : |R| = 10 000 tuples, 10 tuples par bloc, recherche dans l'index ≈ 3 E/S, sans cache.</p>
+<p>Le scan coûte B(R) = |R|/n pour n tuples par bloc, et l'index coûte environ lookup + 0,2 · |R|. <b>Le scan est plus rapide dès qu'un bloc contient plus de 5 tuples.</b> Suivre les pointeurs peut devenir prohibitif.</p>
+
+<h3>Jointure imbriquée avec index</h3>
+<pre>Pour chaque bloc de R et pour chaque r dans le bloc :
+    utiliser l'index sur S(B) pour récupérer les s avec s.B = r.A
+    sortir rs</pre>
+<ul><li><b>E/S : B(R) + |R| · (recherche dans l'index)</b>, avec une recherche d'environ 2 à 4 E/S (hauteur de l'arbre B+).</li><li>Peut être <b>plus rapide</b> que le hachage ou la tri-fusion si |R| est petit. Il vaut mieux prendre R comme la <b>plus petite</b> relation.</li><li><b>Mémoire : O(1)</b> ; la mémoire en plus peut garder une partie de l'index en cache (par exemple la racine).</li></ul>
+
+<h3>Jointure en zig-zag avec des index ordonnés</h3>
+<p>On utilise l'ordre des index arbre B+ sur R(A) et S(B) pour <b>éviter l'étape de tri</b> de la tri-fusion. On sonde l'autre index avec la <b>clé la plus grande</b>, ce qui permet de <b>sauter</b> beaucoup de clés qui ne correspondent pas.</p>
+<div class="anim" id="a-zz"><h4>R ⨝<sub>R.A = S.B</sub> S avec un arbre B+ sur chaque table</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+
+<h2 id="plan">Le rôle des coûts pour choisir un plan physique</h2>
+<p>Un même plan logique peut se traduire en plusieurs plans physiques (par exemple FileScan ou IndexScan, HashJoin ou autre). Deux approches :</p>
+<div class="two">
+<div class="card"><h3>Basée sur les coûts</h3><ol style="margin:0;padding-left:20px"><li>Énumérer les traductions possibles en plans physiques.</li><li>Estimer le coût (E/S) de chacune.</li><li>Choisir celle au coût minimum.</li></ol><p style="margin:8px 0 0;font-size:15px" class="mute">La prochaine leçon : l'optimisation basée sur les coûts pour choisir le plan logique.</p></div>
+<div class="card"><h3>Basée sur des règles</h3><ul><li>Toujours préférer les IndexScans si possible.</li><li>Les jointures d'égalité sont des HashJoins, sauf si les tables sont déjà triées : alors SortMerge Join.</li><li>Les autres jointures sont des NestedLoopJoins, etc.</li></ul><p style="margin:8px 0 0;font-size:15px" class="mute">Les coûts d'E/S servent à établir ces règles.</p></div>
+</div>
+</main>
+
+<script>
+{
+const $=(r,s)=>r.querySelector(s);
+/* ---------- moteur de scène ---------- */
+function Scene(host,W,H){
+  const sc=document.createElement('div');sc.className='sc';host.appendChild(sc);
+  host.style.aspectRatio=W+'/'+H;sc.style.width=W+'px';sc.style.height=H+'px';
+  const fit=()=>{sc.style.transform='scale('+(host.clientWidth/W)+')'};
+  const ro=new ResizeObserver(fit);ro.observe(host);fit();
+  const m=new Map();
+  function tr(e){
+    if(e.t=='ln'){const dx=e.x2-e.x1,dy=e.y2-e.y1;return['translate('+e.x1+'px,'+e.y1+'px) rotate('+(Math.atan2(dy,dx)*180/Math.PI)+'deg)',Math.hypot(dx,dy)]}
+    return['translate('+e.x+'px,'+e.y+'px)',e.w]
+  }
+  return function(els){
+    const seen=new Set();
+    for(const k in els){
+      const e=els[k];seen.add(k);let d=m.get(k),fresh=false;
+      if(d&&d._g){clearTimeout(d._t);d._g=false}
+      if(!d){d=document.createElement('div');sc.appendChild(d);m.set(k,d);fresh=true}
+      d.className='el '+e.t+' '+(e.cls||'');
+      const [t,w]=tr(e);
+      if(e.t!='ln')d.style.height=e.h+'px';
+      if(e.html!=null&&d._h!==e.html){d.innerHTML=e.html;d._h=e.html}
+      if(fresh){d.style.transition='none';d.style.width=w+'px';d.style.transform=e.from?'translate('+e.from[0]+'px,'+e.from[1]+'px)':t;d.style.opacity=0;d.getBoundingClientRect();d.style.transition=''}
+      d.style.width=w+'px';d.style.transform=t;d.style.opacity=e.op==null?1:e.op;
+    }
+    for(const [k,d] of m)if(!seen.has(k)&&!d._g){d._g=true;d.style.opacity=0;d._t=setTimeout(()=>{d.remove();m.delete(k)},600)}
+  }
+}
+const box=(x,y,w,h,cls,html)=>({t:'box',x,y,w,h,cls,html});
+const op=(x,y,w,h,html,cls)=>({t:'box',x,y,w,h,html,cls:'op '+(cls||'')});
+const chip=(x,y,w,h,html,cls,from)=>({t:'chip',x,y,w,h,html:'<span>'+html+'</span>',cls,from});
+const tx=(x,y,html,cls,w)=>({t:'tx',x,y,w:w||220,h:20,html,cls});
+const ln=(x1,y1,x2,y2,cls)=>({t:'ln',x1,y1,x2,y2,cls});
+function mk(id,W,H){
+  const root=document.getElementById(id),scene=Scene($(root,'.stage'),W,H),w={steps:[],i:0,t:null};
+  const play=$(root,'[data-a=play]');
+  function stop(){clearInterval(w.t);w.t=null;play.textContent='Lecture auto'}
+  function show(){const s=w.steps[w.i];scene(s.els);$(root,'.io b').textContent=s.io==null?'–':s.io;$(root,'.msg').innerHTML=s.msg;$(root,'.pos').textContent='Étape '+(w.i+1)+'/'+w.steps.length;$(root,'[data-a=prev]').disabled=w.i==0;$(root,'[data-a=next]').disabled=w.i==w.steps.length-1}
+  w.load=st=>{stop();w.steps=st;w.i=0;show()};
+  root.addEventListener('click',e=>{
+    const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.q){root.querySelectorAll('[data-q]').forEach(x=>x.classList.toggle('on',x==b));w.onq(b.dataset.q);return}
+    const a=b.dataset.a;
+    if(a=='prev'&&w.i>0){stop();w.i--;show()}
+    if(a=='next'&&w.i<w.steps.length-1){stop();w.i++;show()}
+    if(a=='reset'){stop();w.i=0;show()}
+    if(a=='play'){if(w.t){stop();return}if(w.i==w.steps.length-1){w.i=0;show()}play.textContent='Pause';w.t=setInterval(()=>{if(w.i<w.steps.length-1){w.i++;show()}else stop()},1700)}
+  });
+  return w;
+}
+
+/* ---------- plan physique ---------- */
+{
+  const w=mk('a-plan',760,440),S=[];
+  const N={pj:[305,16,150,44,'<b>Project</b>cid'],h2:[305,116,150,44,'<b>HashJoin</b>P.pid=O.pid'],h1:[150,216,150,44,'<b>HashJoin</b>O.cid=C.cid'],co:[40,330,150,44,'<b>FileScan</b>Commande'],cl:[260,330,150,44,'<b>FileScan</b>Client'],pr:[520,330,170,44,'<b>IndexScan</b>Produit nom=BookA']};
+  const up=(a,b)=>{const p=N[a],q=N[b];return ln(p[0]+p[2]/2,p[1],q[0]+q[2]/2,q[1]+q[3]+1)};
+  function base(act){const E={};for(const k in N){const n=N[k];E[k]=op(n[0],n[1],n[2],n[3],n[4],act==k?'read':'')}
+    E.e1=up('co','h1');E.e2=up('cl','h1');E.e3=up('h1','h2');E.e4=up('pr','h2');E.e5=up('h2','pj');
+    E.dk=box(20,396,720,36,'disk','');E.dl=tx(270,404,'Disque : fichiers de données et d\'index (pages)','bl',360);return E}
+  const row=(x,y,w,html,cls,from)=>chip(x,y,w,22,html,cls,from);
+  let E=base();S.push({els:E,msg:`Le plan physique de la requête : un arbre d'opérateurs. Les feuilles lisent le disque ; la racine produit le résultat.`});
+  E=base('co');E.o1=row(40,262,150,'O1 C1 P2 $20','',[60,400]);E.o2=row(40,288,150,'O2 C1 P3 $30','',[60,400]);
+  S.push({els:E,msg:`<b>FileScan Commande</b> lit les commandes sur le disque.`});
+  E=base('cl');E.o1=row(40,262,150,'O1 C1 P2 $20');E.o2=row(40,288,150,'O2 C1 P3 $30');E.c1=row(260,288,150,'C1 Alice','',[280,400]);E.p2=row(520,288,170,'P2 BookA','',[540,400]);
+  S.push({els:E,msg:`<b>FileScan Client</b> lit les clients, et <b>IndexScan Produit</b> trouve directement le produit BookA avec l'index.`});
+  E=base('h1');E.p2=row(520,288,170,'P2 BookA');E.j1=row(0,160,240,'O1 C1 P2 $20 Alice','',[40,262]);E.j2=row(0,186,240,'O2 C1 P3 $30 Alice','',[40,288]);
+  S.push({els:E,msg:`<b>HashJoin O.cid = C.cid</b> : chaque commande est jointe à son client (C1 = Alice). Les tuples montent vers le parent.`});
+  E=base('h2');E.j1=row(0,160,240,'O1 C1 P2 $20 Alice','dim');E.j2=row(0,186,240,'O2 C1 P3 $30 Alice','del');E.k1=row(470,124,270,'O1 C1 P2 $20 Alice BookA','',[520,288]);
+  S.push({els:E,msg:`<b>HashJoin P.pid = O.pid</b> : seule O1 a le produit P2 (BookA). O2 (P3) ne se joint pas.`});
+  E=base('pj');E.k1=row(470,124,270,'O1 C1 P2 $20 Alice BookA','dim');E.r1=row(470,24,60,'C1','hit',[470,124]);
+  S.push({els:E,msg:`<b>Project cid</b> garde seulement la colonne cid : le résultat est <b>C1</b>. Les opérateurs produisent des tables, pas forcément en entier : ça peut se faire <b>par morceaux</b>.`});
+  w.load(S);
+}
+
+/* ---------- matérialisé vs pipeline ---------- */
+{
+  const w=mk('a-mat',760,380);
+  const N={pa:[230,14,150,44,'<b>…</b>'],pj:[230,98,150,44,'<b>Project</b>cid'],fi:[230,182,150,44,'<b>Filter</b>nom=Alice'],fs:[230,266,150,44,'<b>FileScan</b>Client']};
+  const T=[['C1','Alice'],['C2','Carl'],['C3','Bob'],['C4','Alice']];
+  function base(act){const E={};for(const k in N){const n=N[k];E[k]=op(n[0],n[1],n[2],n[3],n[4],act==k?'read':'')}
+    E.a1=ln(305,266,305,227);E.a2=ln(305,182,305,143);E.a3=ln(305,98,305,59);
+    E.dk=box(150,332,310,36,'disk','');E.dl=tx(255,340,'Disque · Client','bl',200);return E}
+  const ry=k=>({fs:270,fi:186,pj:102,pa:18})[k];
+  function mat(){const S=[];let E=base();
+    S.push({els:E,msg:`Matérialisé : chaque opérateur lit <b>toute</b> son entrée et écrit <b>toute</b> sa sortie dans une table temporaire.`});
+    E=base('fs');E.t1=box(410,226,150,98,'tmp');E.l1=tx(570,232,'tmp','r',60);T.forEach((t,i)=>{E['a'+i]=chip(418,232+i*22,134,20,t.join(' '),'',[300,340])});
+    S.push({els:E,msg:`<b>FileScan</b> lit tous les clients et les écrit dans une table <b>tmp</b> (sur disque ou dans un tampon temporaire).`});
+    E=base('fi');E.t1=box(410,226,150,98,'tmp');E.l1=tx(570,232,'tmp','r',60);T.forEach((t,i)=>{E['a'+i]=chip(418,232+i*22,134,20,t.join(' '),t[1]=='Alice'?'':'del')});
+    E.t2=box(410,160,150,54,'tmp');E.l2=tx(570,166,'tmp','r',60);E.b0=chip(418,166,134,20,'C1 Alice','',[418,232]);E.b3=chip(418,188,134,20,'C4 Alice','',[418,298]);
+    S.push({els:E,msg:`<b>Filter</b> lit toute la table tmp et écrit les clients nommés Alice dans une <b>nouvelle</b> table tmp. Il est <b>bloquant</b> : le parent attend la fin.`});
+    E=base('pj');E.t2=box(410,160,150,54,'tmp');E.l2=tx(570,166,'tmp','r',60);E.b0=chip(418,166,134,20,'C1 Alice','dim');E.b3=chip(418,188,134,20,'C4 Alice','dim');
+    E.t3=box(410,76,150,54,'tmp');E.l3=tx(570,82,'tmp','r',60);E.c0=chip(418,82,134,20,'C1','',[418,166]);E.c3=chip(418,104,134,20,'C4','',[418,188]);
+    S.push({els:E,msg:`<b>Project</b> lit tmp et écrit une table tmp avec seulement les cid.`});
+    E=base('pa');E.c0=chip(418,22,134,20,'C1','hit',[418,82]);E.c3=chip(418,44,134,20,'C4','hit',[418,104]);
+    S.push({els:E,msg:`Le parent reçoit C1 et C4. Simple, mais on a écrit et relu <b>3 tables temporaires</b>.`});
+    return S}
+  function pipe(){const S=[];let E=base(),out=[];
+    S.push({els:E,msg:`En pipeline : chaque tuple monte <b>dès qu'il est prêt</b>, sans table temporaire.`});
+    const outs=()=>{const o={};out.forEach((c,i)=>{o['o'+c]=chip(410+i*64,22,56,22,c,'hit')});return o};
+    T.forEach((t,i)=>{const k='p'+i;
+      E=base('fs');Object.assign(E,outs());E[k]=chip(410,ry('fs'),140,22,t.join(' '),'',[300,340]);S.push({els:E,msg:`<b>FileScan</b> lit ${t.join(' ')} et le passe au parent.`});
+      E=base('fi');Object.assign(E,outs());E[k]=chip(410,ry('fi'),140,22,t.join(' '),t[1]=='Alice'?'':'del');
+      S.push({els:E,msg:t[1]=='Alice'?`<b>Filter</b> : nom = Alice, il passe.`:`<b>Filter</b> : ${t[1]} n'est pas Alice, il est <b>rejeté</b>. On passe au tuple suivant.`});
+      if(t[1]=='Alice'){E=base('pj');Object.assign(E,outs());E[k]=chip(410,ry('pj'),140,22,t[0],'');S.push({els:E,msg:`<b>Project</b> garde le cid : ${t[0]}.`});
+        out.push(t[0]);E=base('pa');Object.assign(E,outs());E['o'+t[0]].from=[410,ry('pj')];S.push({els:E,msg:`${t[0]} arrive au parent.`});}
+    });
+    E=base();Object.assign(E,outs());S.push({els:E,msg:`Même résultat (C1, C4), mais <b>aucune table temporaire</b> écrite ni relue.`});
+    return S}
+  w.onq=q=>w.load(q=='m'?mat():pipe());w.onq('m');
+}
+
+/* ---------- scan ---------- */
+{
+  const w=mk('a-scan',760,250),S=[],R=[['r1','r2'],['r3','r4'],['r5','r6']],keep=['r2','r5'];
+  function base(bi,cls){const E={};E.dk=box(16,18,210,214,'disk');E.dl=tx(30,24,'Disque · R','bl');
+    R.forEach((b,i)=>{E['b'+i]=box(40,56+i*54,160,40,i===bi?cls:'',b.join(', '));E['b'+i].cls=(i===bi?cls:'')+' op';});
+    E.mm=box(360,18,380,214,'mem');E.ml=tx(374,24,'Mémoire (2 blocs)','r');E.f0=box(390,70,150,40,'frame');E.f0l=tx(552,80,'entrée');E.f1=box(390,150,150,40,'frame');E.f1l=tx(552,160,'tampon de sortie');return E}
+  let out=[];S.push({els:base(),msg:`On scanne R avec une sélection (ici, on garde r2 et r5).`,io:0});
+  R.forEach((b,i)=>{const E=base(i,'read');E['in'+i]=chip(398,78,134,24,b.join(', '),'rd',[48,64+i*54]);
+    b.forEach(t=>{if(keep.includes(t))out.push(t)});
+    E.out=chip(398,158,134,24,out.join(', ')||'–',out.length?'hit':'');
+    S.push({els:E,msg:`<span class="rd">Lecture du bloc ${i+1}</span> dans le tampon d'entrée.${b.some(t=>keep.includes(t))?' Le tuple qui passe la sélection va dans le tampon de sortie.':''}`,io:i+1})});
+  S.push({els:Object.assign(base(),{out:chip(398,158,134,24,out.join(', '),'hit')}),msg:`Total : <b>B(R) = 3 E/S</b>. L'écriture du résultat n'est pas comptée.`,io:3});
+  w.load(S);
+}
+
+/* ---------- boucles imbriquées ---------- */
+{
+  const w=mk('a-nlj',760,330);
+  const RB=[['r1','r2'],['r3','r4']],SB=[['s1','s2'],['s3','s4'],['s5','s6']];
+  const ry=i=>58+i*42,sy=i=>164+i*42;
+  function base(M){const E={};E.dk=box(16,14,190,300,'disk');E.dl=tx(28,20,'Disque','bl');E.rl=tx(30,64,'R','b',20);E.sl=tx(30,170,'S','b',20);
+    RB.forEach((b,i)=>{E['r'+i]=box(56,ry(i),130,34,'op',b.join(', '))});SB.forEach((b,i)=>{E['s'+i]=box(56,sy(i),130,34,'op',b.join(', '))});
+    E.mm=box(300,14,440,300,'mem');E.ml=tx(314,20,'Mémoire (M = '+M+')','r');
+    for(let f=0;f<M;f++){E['f'+f]=box(330,54+f*52,160,38,'frame');E['fl'+f]=tx(502,64+f*52,f==M-1?'sortie':(f<M-2?'R':'S'))}
+    return E}
+  const fy=f=>62+f*52;
+  const pr=(b,cur)=>b.map(t=>t==cur?'<span class="cur">'+t+'</span>':t).join(', ');
+  function run(kind){const S=[],M=kind=='mem'?4:3;let io=0,t=0;
+    S.push({els:base(M),msg:kind=='base'?`Boucles imbriquées de base : pour <b>chaque tuple</b> r, on relit <b>tout S</b>.`:kind=='bloc'?`Blocs imbriqués : pour <b>chaque bloc</b> de R, on relit tout S.`:`Avec M = 4 : on garde <b>les 2 blocs de R</b> en mémoire en même temps (M − 2 = 2), et on lit S une seule fois.`,io:0});
+    function step(rIdx,cur,sIdx,loadR,pairs){t++;const E=base(M);
+      rIdx.forEach((ri,f)=>{E['m'+f+'r'+ri]=chip(338,fy(f),144,22,pr(RB[ri],cur),loadR?'rd':'',loadR?[64,ry(ri)+6]:null);E['r'+ri].cls='op read'});
+      const sf=M-2;E['m'+sf+'s'+sIdx+'t'+t]=chip(338,fy(sf),144,22,SB[sIdx].join(', '),'rd',[64,sy(sIdx)+6]);E['s'+sIdx].cls='op read';
+      E.mo=chip(338,fy(M-1),144,22,'sortie','');
+      io+=(loadR?rIdx.length:0)+1;
+      S.push({els:E,msg:`<b>Temps ${t}</b> · ${loadR?'<span class="rd">On charge '+rIdx.map(i=>'le bloc ('+RB[i].join(', ')+')').join(' et ')+'</span> et ':''}<span class="rd">on charge (${SB[sIdx].join(', ')})</span>. On compare : ${pairs}.`,io})}
+    if(kind=='base'){RB.forEach((b,ri)=>b.forEach((r,j)=>SB.forEach((sb,si)=>step([ri],r,si,j==0&&si==0,sb.map(s=>'('+r+', '+s+')').join(', ')))));
+      S.push({els:base(M),msg:`Total : B(R) + |R| · B(S) = 2 + 4 · 3 = <b>14 E/S</b>.`,io})}
+    if(kind=='bloc'){RB.forEach((b,ri)=>SB.forEach((sb,si)=>step([ri],null,si,si==0,b.flatMap(r=>sb.map(s=>'('+r+', '+s+')')).join(', '))));
+      S.push({els:base(M),msg:`Total : B(R) + B(R) · B(S) = 2 + 2 · 3 = <b>8 E/S</b>.`,io})}
+    if(kind=='mem'){SB.forEach((sb,si)=>step([0,1],null,si,si==0,['r1','r2','r3','r4'].flatMap(r=>sb.map(s=>'('+r+', '+s+')')).join(', ')));
+      S.push({els:base(M),msg:`Total : B(R) + ⌈B(R)/(M − 2)⌉ · B(S) = 2 + 1 · 3 = <b>5 E/S</b>.`,io})}
+    return S}
+  w.onq=q=>w.load(run(q));w.onq('base');
+}
+
+/* ---------- tri externe ---------- */
+{
+  const w=mk('a-sort',760,330),Rv=[1,7,4,5,2,8,9,6,3],CW=40;
+  const rx=i=>24+i*(CW+2)+Math.floor(i/3)*16;
+  const Y={R:52,a:122,b:192,c:262};
+  const MX=620,my=f=>70+f*46;
+  function base(lab){const E={};E.dk=box(10,14,520,300,'disk');E.dl=tx(22,20,'Disque','bl');
+    E.lR=tx(24,Y.R-20,'R');Rv.forEach((v,i)=>{E['R'+v]=chip(rx(i),Y.R,CW-2,30,v,'')});
+    E.mm=box(570,14,180,300,'mem');E.ml=tx(582,20,'Mémoire (M = 3)','r');
+    [0,1,2].forEach(f=>{E['f'+f]=box(MX-6,my(f)-6,52,42,'frame');E['fl'+f]=tx(MX+54,my(f)+6,(lab||['','',''])[f],'',80)});return E}
+  const S=[];let io=0;const lv={a:[],b:[],c:[]};
+  const put=(E,lvl,cls)=>{for(const k of ['a','b','c']){if(!lv[k].length)continue;E['l'+k]=tx(24,Y[k]-20,{a:'Niveau 0',b:'Niveau 1',c:'Niveau 2'}[k]);
+    let i=0;lv[k].forEach((run,ri)=>{run.forEach(v=>{const x=24+i*(CW+2)+ri*16;E[k+v]=chip(x,Y[k],CW-2,30,v,(cls&&cls[k+v])||'');i++})})}};
+  const pos=(k,v)=>{let i=0,res=null;lv[k].forEach((run,ri)=>run.forEach(u=>{if(u==v)res=[24+i*(CW+2)+ri*16,Y[k]];i++}));return res};
+  S.push({els:base(),msg:`9 nombres, et seulement 3 blocs de mémoire.`,io:0});
+  /* phase 0 */
+  for(let c=0;c<3;c++){const ch=Rv.slice(c*3,c*3+3),so=[...ch].sort((a,b)=>a-b);
+    let E=base(['','','']);put(E);ch.forEach((v,f)=>{E['m'+v]=chip(MX,my(f),40,30,v,'rd',[rx(c*3+f),Y.R]);E['R'+v].cls='rd'});io+=3;
+    S.push({els:E,msg:`<b>Phase 0</b> · <span class="rd">on lit 3 blocs</span> (${ch.join(', ')}) en mémoire.`,io});
+    E=base();put(E);so.forEach((v,f)=>{E['m'+v]=chip(MX,my(f),40,30,v,'rd')});
+    S.push({els:E,msg:`<b>Phase 0</b> · on les <b>trie en mémoire</b> : ${so.join(', ')} (0 E/S).`,io});
+    lv.a.push(so);E=base();put(E,{});so.forEach((v,f)=>{E['a'+v].from=[MX,my(f)];E['a'+v].cls='new'});io+=3;
+    S.push({els:E,msg:`<b>Phase 0</b> · <span class="wr">on écrit</span> la séquence triée de niveau 0 : ${so.join(', ')}.`,io})}
+  /* fusion générique */
+  function merge(src,dst,runsIdx,phase){
+    const A=[...lv[src][runsIdx[0]]],B=[...lv[src][runsIdx[1]]],outRun=[];lv[dst].push(outRun);
+    let ia=0,ib=0;const lab=['entrée 1','entrée 2','sortie'];
+    let E=base(lab);put(E);E['m'+A[0]]=chip(MX,my(0),40,30,A[0],'rd',pos(src,A[0]));E['m'+B[0]]=chip(MX,my(1),40,30,B[0],'rd',pos(src,B[0]));io+=2;
+    S.push({els:E,msg:`<b>Phase ${phase}</b> · on fusionne M − 1 = 2 séquences. <span class="rd">On charge la tête de chacune</span> : ${A[0]} et ${B[0]}.`,io});
+    while(ia<A.length||ib<B.length){let v,from,src2,next=null,slot;
+      if(ib>=B.length||(ia<A.length&&A[ia]<B[ib])){v=A[ia];ia++;slot=0;if(ia<A.length)next=A[ia]}else{v=B[ib];ib++;slot=1;if(ib<B.length)next=B[ib]}
+      outRun.push(v);E=base(lab);put(E);E[dst+v].from=[MX,my(2)];E[dst+v].cls='new';io++;
+      const ha=ia<A.length?A[ia]:null,hb=ib<B.length?B[ib]:null;
+      if(ha!=null)E['m'+ha]=chip(MX,my(0),40,30,ha,'rd',slot==0?pos(src,ha):null);
+      if(hb!=null)E['m'+hb]=chip(MX,my(1),40,30,hb,'rd',slot==1?pos(src,hb):null);
+      if(next!=null)io++;
+      S.push({els:E,msg:`<b>Phase ${phase}</b> · le plus petit est <b>${v}</b> : il passe par la sortie et <span class="wr">est écrit</span> au niveau ${phase}.${next!=null?' <span class="rd">On charge le suivant</span> de sa séquence : '+next+'.':''}`,io})}
+  }
+  merge('a','b',[0,1],1);
+  {const run=lv.a[2];lv.b.push([...run]);const E=base(['','','']);put(E);run.forEach(v=>{E['b'+v].from=pos('a',v);E['b'+v].cls='new'});io+=6;
+   S.push({els:E,msg:`<b>Phase 1</b> · la séquence 3, 6, 9 n'a pas de partenaire : elle est <span class="rd">lue</span> et <span class="wr">réécrite</span> au niveau 1 (3 + 3 E/S).`,io})}
+  merge('b','c',[0,1],2);
+  {const E=base();put(E,Object.fromEntries(lv.c[0].map(v=>['c'+v,'hit'])));S.push({els:E,msg:`<b>Phase finale</b> : une seule séquence triée. Total : 3 phases × 2 · B(R) = 3 × 18 = <b>${io} E/S</b>.`,io})}
+  w.load(S);
+}
+
+/* ---------- tri-fusion ---------- */
+{
+  const w=mk('a-sm',760,320),S=[];
+  const R=[1,3,3,5,7,7,8],Sv=[1,2,3,3,8];
+  const ry=i=>24+i*40;
+  function base(ri,si,out,hits){const E={};
+    E.rl=tx(80,0,'R (trié sur A)','b');E.sl=tx(330,0,'S (trié sur B)','b');E.ol=tx(570,0,'R ⨝ S','r');
+    R.forEach((v,i)=>{E['r'+i]=chip(80,ry(i),140,30,`r<sub>${i+1}</sub>.A = ${v}`,(hits||[]).includes('r'+i)?'hit':(i==ri?'rd':''))});
+    Sv.forEach((v,i)=>{E['s'+i]=chip(330,ry(i),140,30,`s<sub>${i+1}</sub>.B = ${v}`,(hits||[]).includes('s'+i)?'hit':(i==si?'rd':''))});
+    if(ri!=null&&ri<R.length)E.pr=chip(40,ry(ri),34,30,'➜','ptr');if(si!=null&&si<Sv.length)E.ps=chip(290,ry(si),34,30,'➜','ptr');
+    (out||[]).forEach((o,i)=>{E['o'+o]=chip(570,ry(i),110,30,`r<sub>${o[0]}</sub>s<sub>${o[1]}</sub>`,'hit')});return E}
+  const out=[];
+  S.push({els:base(0,0),msg:`r = r₁ et s = s₁ : les premiers tuples de R et S triés.`});
+  out.push('11');S.push({els:base(0,0,out,['r0','s0']),msg:`r₁.A = 1 = s₁.B : <b>égalité</b>, on produit r₁s₁. Puis r, s = suivants.`});
+  S.push({els:base(1,1,out),msg:`r₂.A = 3 &gt; s₂.B = 2 : on avance dans <b>S</b>.`});
+  out.push('23','24');S.push({els:base(1,2,out,['r1','s2','s3']),msg:`r₂.A = 3 = s₃.B : on produit <b>tous</b> les tuples correspondants. Avec r₂ : r₂s₃ et r₂s₄.`});
+  out.push('33','34');S.push({els:base(2,2,out,['r2','s2','s3']),msg:`r₃.A = 3 aussi : r₃s₃ et r₃s₄. Puis r, s = suivants (r₄ et s₅).`});
+  S.push({els:base(3,4,out),msg:`r₄.A = 5 &lt; s₅.B = 8 : on avance dans <b>R</b>.`});
+  S.push({els:base(4,4,out),msg:`r₅.A = 7 &lt; 8 : on avance dans R.`});
+  S.push({els:base(5,4,out),msg:`r₆.A = 7 &lt; 8 : on avance dans R.`});
+  out.push('75');S.push({els:base(6,4,out,['r6','s4']),msg:`r₇.A = 8 = s₅.B : on produit r₇s₅. S est épuisé : <b>fin</b>. 6 tuples dans le résultat.`});
+  w.load(S);
+}
+
+/* ---------- grille hachage vs boucle ---------- */
+{
+  const w=mk('a-grid',760,240);
+  const cw=[60,60,80,60,60],rh=[30,30,50,30,30];
+  const cx=i=>180+cw.slice(0,i).reduce((a,b)=>a+b,0),cy=i=>50+rh.slice(0,i).reduce((a,b)=>a+b,0);
+  function base(fill){const E={};E.Rl=tx(180+150,6,'R (partitions 1 à 5)','b');E.Sl=tx(40,140,'S','b',30);
+    for(let i=0;i<5;i++){E['cr'+i]=tx(cx(i)+cw[i]/2-4,26,String(i+1),'',20);E['rs'+i]=tx(150,cy(i)+rh[i]/2-10,String(i+1),'',20);
+      for(let j=0;j<5;j++)E['c'+i+j]=box(cx(i),cy(j),cw[i],rh[j],'cell'+(fill(i,j)?' fill':''))}
+    return E}
+  function run(q){const S=[];S.push({els:base(()=>false),msg:`Chaque case = une paire (partition de R, partition de S) à comparer.`});
+    if(q=='nlj')S.push({els:base(()=>true),msg:`La <b>boucle imbriquée</b> considère <b>toutes</b> les cases : chaque r avec chaque s.`});
+    else S.push({els:base((i,j)=>i==j),msg:`Si r.A et s.B tombent dans des partitions différentes, ils ne peuvent pas se joindre. Le <b>hachage</b> ne considère que la <b>diagonale</b> !`});
+    return S}
+  w.onq=q=>w.load(run(q));w.onq('nlj');
+}
+
+/* ---------- jointure par hachage ---------- */
+{
+  const w=mk('a-hj',760,400),S=[];
+  const R=[1,3,3,5,7,7,8],Sv=[1,2,3,3,8],h=v=>v%3;
+  const px=p=>30+p*245;
+  function base(act){const E={};E.rl=tx(20,6,'R','b',30);E.sl=tx(20,46,'S','b',30);
+    for(let p=0;p<3;p++){E['P'+p]=box(px(p),100,225,190,'area'+(act===p?' read':''));E['Pl'+p]=tx(px(p)+8,104,'partition '+(p+1)+' : h(v) = '+p,'b');E['PR'+p]=tx(px(p)+8,130,'R'+(p+1),'');E['PS'+p]=tx(px(p)+8,210,'S'+(p+1),'')}
+    E.ol=tx(20,310,'Résultat','r');return E}
+  const rc=(i,x,y,cls,from)=>chip(x,y,52,26,`r<sub>${i+1}</sub>:${R[i]}`,cls,from);
+  const sc=(i,x,y,cls,from)=>chip(x,y,52,26,`s<sub>${i+1}</sub>:${Sv[i]}`,cls,from);
+  const top=E=>{R.forEach((v,i)=>{E['r'+i]=rc(i,60+i*58,4,'')});Sv.forEach((v,i)=>{E['s'+i]=sc(i,60+i*58,44,'')})};
+  const inPart=(E,which,cls)=>{const cnt={};if(which.includes('R'))R.forEach((v,i)=>{const p=h(v),n=cnt['R'+p]=(cnt['R'+p]||0)+1;E['r'+i]=rc(i,px(p)+40+((n-1)%3)*60,130+Math.floor((n-1)/3)*32,(cls&&cls('r',i))||'')});
+    if(which.includes('S'))Sv.forEach((v,i)=>{const p=h(v),n=cnt['S'+p]=(cnt['S'+p]||0)+1;E['s'+i]=sc(i,px(p)+40+((n-1)%3)*60,210+Math.floor((n-1)/3)*32,(cls&&cls('s',i))||'')})};
+  let E=base();top(E);S.push({els:E,msg:`Les mêmes R et S que l'exemple de tri-fusion. On hache les valeurs avec h(v) = v mod 3.`});
+  E=base();Sv.forEach((v,i)=>{E['s'+i]=sc(i,60+i*58,44,'')});inPart(E,'R');S.push({els:E,msg:`<b>Phase 1</b> · on <b>partitionne R</b> : chaque tuple va dans la partition h(A). On lit R et on écrit les partitions.`});
+  E=base();inPart(E,'RS');S.push({els:E,msg:`<b>Phase 1</b> · pareil pour <b>S</b>, avec la même fonction h sur B.`});
+  const out=[];const pairs=[[0,[[1,2],[1,3],[2,2],[2,3]]],[1,[[0,0]]],[2,[[6,4]]]];
+  pairs.forEach(([p,ps])=>{ps.forEach(([a,b])=>out.push([a,b]));E=base(p);
+    inPart(E,'RS',(t,i)=>h(t=='r'?R[i]:Sv[i])==p?(ps.some(q=>(t=='r'?q[0]:q[1])==i)?'hit':'rd'):'dim');
+    out.forEach(([a,b],k)=>{E['o'+a+b]=chip(110+k*96,306,88,26,`r<sub>${a+1}</sub>s<sub>${b+1}</sub>`,'hit')});
+    S.push({els:E,msg:`<b>Phase 2</b> · partition ${p+1} : on construit une table de hachage de R${p+1} et on sonde avec S${p+1}. ${ps.length?'Résultat : '+ps.map(([a,b])=>'r'+(a+1)+'s'+(b+1)).join(', ')+'.':''} Les autres partitions ne sont <b>jamais comparées</b>.`})});
+  S.push({els:E,msg:`Même résultat que la tri-fusion (6 tuples), <b>sans trier</b>. Coût : 3 · (B(R) + B(S)) E/S.`});
+  w.load(S);
+}
+
+/* ---------- index vs scan ---------- */
+{
+  const rows=[['Scan de table',1000,'var(--ok)'],['Scan d\'index',2003,'var(--wr)']];
+  document.getElementById('vs').innerHTML=rows.map(([n,v,c])=>'<div class="r"><span>'+n+'</span><div class="t" style="width:'+(v/2003*100)+'%;background:'+c+'"></div><b>'+v.toLocaleString('fr-CA')+' E/S</b></div>').join('');
+}
+
+/* ---------- zig-zag ---------- */
+{
+  const w=mk('a-zz',760,230),S=[];
+  const R=[1,2,3,4,7,9,18],Sv=[1,7,9,11,12,17,19],X=i=>110+i*86;
+  function base(ri,si,m,skip){const E={};E.rl=tx(100,6,'Arbre B+ sur R(A)','b',200);E.sl=tx(100,116,'Arbre B+ sur S(B)','b',200);
+    E.rt=box(100,30,610,64,'area');E.st=box(100,140,610,64,'area');
+    R.forEach((v,i)=>{E['r'+v]=chip(X(i),46,52,32,v,m.includes(v)?'hit':(i==ri?'rd':(skip.r.includes(v)?'dim':'')))});
+    Sv.forEach((v,i)=>{E['s'+v]=chip(X(i),156,52,32,v,m.includes(v)?'hit':(i==si?'rd':(skip.s.includes(v)?'dim':'')))});
+    if(ri!=null)E.pr=chip(X(ri)-30,48,28,30,'➜','ptr');if(si!=null)E.ps=chip(X(si)-30,158,28,30,'➜','ptr');return E}
+  const sk={r:[],s:[]};
+  S.push({els:base(0,0,[],sk),msg:`On part du début des deux index ordonnés.`});
+  S.push({els:base(0,0,[1],sk),msg:`1 = 1 : <b>correspondance</b>. On avance les deux.`});
+  S.push({els:base(1,1,[1],sk),msg:`R est à 2, S est à 7. La clé la plus grande est <b>7</b> : on sonde l'index de R avec 7.`});
+  sk.r.push(3,4);S.push({els:base(4,1,[1,7],sk),msg:`L'index de R saute directement à 7 (3 et 4 sont <b>sautés</b>). 7 = 7 : correspondance.`});
+  S.push({els:base(5,2,[1,7,9],sk),msg:`On avance les deux : 9 = 9, correspondance.`});
+  S.push({els:base(6,3,[1,7,9],sk),msg:`R est à 18, S est à 11. La plus grande est <b>18</b> : on sonde l'index de S avec 18.`});
+  sk.s.push(12,17);S.push({els:base(6,6,[1,7,9],sk),msg:`S saute à 19 (12 et 17 sont sautés). La plus grande est maintenant 19 : on sonde R avec 19, mais aucune clé n'est ≥ 19. <b>Fin</b> : résultat 1, 7, 9.`});
+  w.load(S);
+}
+}
+</script>
+</body>
+</html>

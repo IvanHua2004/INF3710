@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>INF3710 Séance 7 – Intro aux index</title>
+<meta name="claude:search" content="Notes animées de la séance 7 de bases de données sur les index : approche naïve par décalage, index dense, index clairsemé avec débordements, index à plusieurs niveaux et arbre B+. Chaque exemple des diapos est une animation pas à pas où les blocs, clés et pointeurs glissent d'une étape à l'autre, avec un compteur d'E/S. Recherche, plage, insertion avec division de nœud, suppression avec vol et fusion.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#e6e9ee);--mute:light-dark(#5a6070,#9aa2b1);--line:light-dark(#cfd4dc,#2f3642);--card:light-dark(#f5f6f8,#171b22);--rd:light-dark(#0b4f8a,#5aa6ea);--wr:light-dark(#c1121f,#ff5a5f);--rdt:light-dark(#e3eef8,#132a40);--wrt:light-dark(#fbe5e6,#3a1519);--hit:#ffe27a;--ok:light-dark(#1d7a3a,#5cc77d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Literata,Georgia,serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+main{max-width:980px;margin:0 auto;padding:0 18px 90px}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:40px 0 12px}
+h2{font-size:27px;line-height:1.15;margin:60px 0 8px;padding-top:18px;border-top:2px solid var(--ink)}
+h3{font-size:19px;margin:24px 0 6px}
+p,li{max-width:70ch}.mute{color:var(--mute)}
+code{font-family:ui-monospace,Menlo,monospace;font-size:.86em;background:var(--card);padding:1px 5px;border-radius:4px}
+.rd{color:var(--rd);font-weight:600}.wr{color:var(--wr);font-weight:600}.ok{color:var(--ok);font-weight:600}
+html{scroll-padding-top:16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+
+<style>
+.lead{font-size:20px;max-width:62ch}
+.rule{background:var(--card);border-left:4px solid var(--wr);padding:14px 18px;margin:18px 0;border-radius:0 8px 8px 0}
+.lad{display:grid;gap:6px;margin:16px 0;padding:0;list-style:none;counter-reset:a}
+.lad li{display:grid;grid-template-columns:2.2em minmax(0,1fr);align-items:baseline;max-width:none}
+.lad li::before{counter-increment:a;content:counter(a);font-weight:700;color:var(--wr)}
+.lad a{color:var(--ink);font-weight:600}
+.lad span{grid-column:2;color:var(--mute);font-size:15px}
+.toc{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:15px;margin:10px 0 0;padding:0;list-style:none}.toc a{color:var(--rd)}
+</style>
+<h1>INF3710 · Séance 7<br>Intro aux index</h1>
+<p class="lead">Un index sert à <b>retrouver vite</b> des enregistrements et à les <b>parcourir dans l'ordre</b>, sans lire toute la table. On mesure tout en <b>E/S</b> : 1 page lue ou écrite = 1 E/S.</p>
+<div class="rule">Dans les animations : <span class="rd">bleu = lecture</span>, <span class="wr">rouge = écriture ou problème</span>, <mark style="background:var(--hit)">jaune = trouvé</mark>. Utilise <b>Suivant</b> ou <b>Lecture auto</b> : chaque étape glisse vers la suivante.</div>
+<p><b>5 conceptions d'index, de la moins robuste à la plus robuste :</b></p>
+<ol class="lad">
+<li><a href="#naive">Tri par décalage</a><span>simple, mais chaque insertion coûte jusqu'à 2b E/S</span></li>
+<li><a href="#dense">Index dense à un niveau</a><span>1 entrée par tuple</span></li>
+<li><a href="#clair">Index clairsemé avec débordements</a><span>1 entrée par page, table triée</span></li>
+<li><a href="#multi">Index à plusieurs niveaux</a><span>un index sur l'index</span></li>
+<li><a href="#bplus">Arbre B / B+</a><span>équilibré, sépare et fusionne les nœuds</span></li>
+</ol>
+<ul class="toc"><li><a href="#fonc">Fonctionnalité</a></li><li><a href="#rech">Recherches</a></li><li><a href="#ins">Insertion</a></li><li><a href="#sup">Suppression</a></li><li><a href="#perf">Performance</a></li><li><a href="#trie">Garder une table triée</a></li></ul>
+
+<style>
+.anim{border:1.5px solid var(--line);border-radius:12px;padding:14px;margin:16px 0 24px}
+.anim h4{margin:0 0 10px;font-size:16px}
+.qs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border-radius:8px;border:1.5px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:3px solid var(--rd);outline-offset:2px}
+button:disabled{opacity:.35;cursor:default}
+button.on{background:var(--ink);color:var(--bg)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.io{margin-left:auto;font-size:15px;border:1.5px solid var(--wr);color:var(--wr);border-radius:8px;padding:6px 12px;white-space:nowrap}
+.io b{font-size:20px}
+.pos{font-size:13px;color:var(--mute)}
+.msg{min-height:56px;margin:10px 0 0;padding:10px 12px;background:var(--card);border-radius:8px;max-width:none;transition:opacity .3s}
+.stage{position:relative;width:100%;overflow:hidden}
+.sc{position:absolute;left:0;top:0;transform-origin:0 0}
+.el{position:absolute;left:0;top:0;transition:transform .75s cubic-bezier(.45,0,.2,1),width .75s cubic-bezier(.45,0,.2,1),height .75s cubic-bezier(.45,0,.2,1),opacity .5s,background-color .35s,border-color .35s,color .35s,box-shadow .35s}
+.box{border:1.5px solid var(--ink);border-radius:8px;background:var(--bg);z-index:1}
+.box.read{border-color:var(--rd);background:var(--rdt);box-shadow:0 0 0 2px var(--rd)}
+.box.done{border-color:var(--rd)}
+.box.write{border-color:var(--wr);background:var(--wrt);box-shadow:0 0 0 2px var(--wr)}
+.box.new{border-color:var(--wr);border-style:dashed;background:var(--wrt)}
+.box.miss{border-color:var(--wr);background:var(--wrt);box-shadow:0 0 0 2px var(--wr)}
+.box.ov{border-color:var(--rd);border-style:dashed}
+.box.leaf{border-color:var(--ok);box-shadow:0 0 0 2px var(--ok)}
+.box.frame{border:2px dashed var(--ok);background:transparent;z-index:0}
+.chip{display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:5px;background:var(--bg);font-size:14px;z-index:2;white-space:nowrap;overflow:hidden}
+.chip.row{display:grid;grid-template-columns:3.2em minmax(0,1fr) 2em;padding:0 8px;justify-content:stretch;font-size:13.5px}
+.chip.row i{font-style:normal;text-align:right;color:var(--mute)}
+.chip.hit{background:var(--hit);color:#10131a;font-weight:700;border-color:#c9a300}
+.chip.new{border:2px solid var(--wr);font-weight:700}
+.chip.del{color:var(--wr);text-decoration:line-through;text-decoration-thickness:2px;border-color:var(--wr)}
+.chip.rd{border:2px solid var(--rd)}
+.chip.sm{font-size:12.5px;padding:0}
+.chip.dot{border:0;background:transparent;color:var(--mute)}
+.tx{font-size:13px;color:var(--mute);white-space:nowrap;z-index:3}
+.tx.b{color:var(--ink);font-weight:600;font-size:14px}
+.tx.g{color:var(--ok);font-weight:700;font-size:15px}
+.tx.r{color:var(--wr);font-weight:700}
+.ln{height:0;border-top:1.5px solid currentColor;color:var(--line);transform-origin:0 0;z-index:0}
+.ln::after{content:"";position:absolute;right:-1px;top:-5.5px;border-left:9px solid currentColor;border-top:4.5px solid transparent;border-bottom:4.5px solid transparent}
+.ln.on{color:var(--rd);border-top-width:3px}.ln.on::after{top:-7px}
+.ln.r{color:var(--wr);border-top-width:2.5px}
+.ln.g{color:var(--ok)}
+.ln.no::after{display:none}
+</style>
+
+<h2 id="fonc">Fonctionnalité des index</h2>
+<p>Les index sont le principal mécanisme pour : <b>1.</b> retrouver rapidement des enregistrements (<code>WHERE ID = 912</code>) ; <b>2.</b> rechercher des enregistrements dans un ordre trié (<code>WHERE ID &gt; 100</code>).</p>
+<p>Par défaut, pour trouver un enregistrement on fait un <b>scan séquentiel</b> : on lit chaque page et chaque enregistrement. C'est très lent pour une grande table. Si le fichier est trié, on peut faire une recherche binaire. <b>Question clé : comment garder ça efficace ?</b></p>
+<p>Un <b>index</b> est une structure de données <b>persistante</b>, stockée avec la table ou à part, qui permet une recherche rapide. Un index simple peut être <b>beaucoup plus petit</b> que la table.</p>
+<div class="anim" id="a-fonc"><h4>Table Etudiants (4 tuples par page) · fichier etudiants.mkd</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io">E/S : <b>0</b></span></div></div>
+
+<h2 id="naive">1ʳᵉ approche naïve : tri par décalage</h2>
+<p>On garde le fichier toujours trié. À chaque insertion, on <b>décale</b> les tuples pour faire de la place.</p>
+<div class="anim" id="a-naive"><h4>Pages de 2 tuples · on insère 7 étudiants un par un</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io">E/S : <b>0</b></span></div></div>
+<p><span class="ok">Avantage :</span> très simple à implémenter.<br><span class="wr">Inconvénient :</span> chaque insertion peut coûter jusqu'à <b>2 × b E/S</b> (lire et réécrire les pages) si la table a b pages. Pas évolutif, pas pratique.</p>
+<p class="mute" style="font-size:15px">Dans l'animation, on compte 1 E/S par page lue seulement pour chercher la place (en bleu), 2 E/S par page existante modifiée (lire + réécrire, en rouge) et 1 E/S par nouvelle page (écrire seulement).</p>
+
+<h2 id="dense">2ᵉ approche : index dense à un seul niveau</h2>
+<p>Un fichier à part (<code>nom.idx</code>), trié, avec <b>une entrée par tuple</b> et un pointeur (page + offset). <b>Recherche :</b> trouver l'entrée dans l'index, puis suivre le pointeur.</p>
+<div class="anim" id="a-dense"><h4>Index dense nom.idx sur la table Etudiants</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io">E/S : <b>0</b></span></div></div>
+<style>
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:14px;margin:12px 0}
+.card{background:var(--card);border-radius:10px;padding:14px 16px;font-size:16px}
+.card h3{margin:0 0 6px;font-size:17px}
+.card ul{margin:0;padding-left:18px}
+</style>
+<div class="two">
+<div class="card"><h3>Si l'index est sur disque</h3><ul><li><span class="wr">Inconvénient :</span> même problème que la solution naïve (garder l'index trié = décaler).</li><li><span class="ok">Avantage :</span> à plus petite échelle, car l'index est plus petit (une projection).</li></ul></div>
+<div class="card"><h3>Si l'index est en mémoire</h3><ul><li><span class="ok">Avantage :</span> E/S optimal. La table est stockée <b>sans tri</b> : c'est un index <b>non clusterisé</b>.</li><li><span class="wr">Inconvénient :</span> l'index ne peut pas devenir très grand.</li></ul></div>
+</div>
+
+<h2 id="clair">3ᵉ approche : index clairsemé à un niveau, avec débordements</h2>
+<p>On suppose que les clés ont un <b>domaine stable</b> et que la table ne grossit pas beaucoup. On <b>trie une fois</b> à l'ingestion, puis on garde un index clairsemé : <b>une clé par page</b>. Recherche : trouver la page, suivre le pointeur, scanner la page (et ses pages de débordement). Seule la colonne de tri est affichée.</p>
+<div class="anim" id="a-clair"><h4>ID.idx clairsemé sur etudiants.mkd</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io">E/S : <b>0</b></span></div></div>
+<div class="two">
+<div class="card"><h3>Avantages</h3><ul><li>Beaucoup plus petit qu'un index dense (1 clé + 1 pointeur par page), parfois de plusieurs ordres de grandeur.</li><li>Donc il peut indexer une table plus grande.</li></ul></div>
+<div class="card"><h3>Inconvénients</h3><ul><li>Peut encore devenir très grand (des gigaoctets) pour de grosses tables.</li><li>Les débordements ne sont pas robustes si la table grossit beaucoup : la plupart des pages peuvent devenir des débordements, donc de longs scans.</li><li>Peut laisser des pages vides (moins grave en pratique).</li></ul></div>
+</div>
+<p><b>Condition :</b> les pages de données doivent être triées (index <b>clusterisé</b>).<br>→ Un index trop grand se règle avec un <b>index à plusieurs niveaux</b>.</p>
+
+<h2 id="multi">4ᵉ approche : index à plusieurs niveaux</h2>
+<p>Si l'index est trop grand, on ajoute <b>d'autres couches d'index clairsemés</b> par-dessus. Ça forme un arbre, et le système peut garder les niveaux du haut <b>en mémoire</b>. Une recherche coûte au plus <b>profondeur − 1</b> E/S (en ignorant les surcoûts).</p>
+<div class="anim" id="a-multi"><h4>Exemple : rechercher 197</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io">E/S : <b>0</b></span></div></div>
+
+<h2 id="bplus">5ᵉ approche : arbre B / B+</h2>
+<p>Des index clairsemés à plusieurs niveaux, posés sur un premier niveau de pages qui est soit les <b>vraies pages</b> de la table (si clusterisé), soit un <b>index dense</b> sur ces pages (clusterisé ou non). Les feuilles sont des <b>pages chaînées</b>. L'arbre est <b>k-aire et équilibré</b>. Au lieu de pages de débordement, il <b>sépare et fusionne</b> les pages à n'importe quel niveau.</p>
+<div class="anim" id="a-struct"><h4>Fan-out maximal : 4 (au plus 4 pointeurs et 3 clés par nœud)</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+
+<style>
+.nodes svg{width:100%;height:auto;display:block}
+.nodes text{font-family:Literata,Georgia,serif;fill:var(--ink)}
+.nodes .bx{fill:var(--bg);stroke:var(--ink);stroke-width:1.5}
+.nodes .ar{stroke:var(--rd);stroke-width:1.4;fill:none}
+.nodes .m{fill:var(--mute)}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:10px 0}
+th,td{padding:8px 8px;border-bottom:1px solid var(--line);text-align:center}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:600;font-size:14px}
+td small{color:var(--mute)}
+</style>
+<h3>Les deux sortes de nœuds</h3>
+<div class="card nodes">
+<svg viewBox="0 0 760 300" role="img" aria-label="Un nœud non-feuille a 4 pointeurs vers des plages de clés ; une feuille pointe vers les enregistrements et vers la feuille suivante">
+<defs><marker id="m1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--rd)"/></marker></defs>
+<text x="380" y="22" text-anchor="middle" font-size="13" class="m">aux clés 100 ≤ k</text>
+<path class="ar" d="M380 28 V58" marker-end="url(#m1)"/>
+<text x="230" y="84" font-size="14" font-weight="600" fill="var(--wr)" style="fill:var(--wr)">Non-feuille</text>
+<rect class="bx" x="326" y="62" width="108" height="34" rx="6"/>
+<text x="353" y="84" text-anchor="middle" font-size="15">120</text><text x="380" y="84" text-anchor="middle" font-size="15">150</text><text x="407" y="84" text-anchor="middle" font-size="15">180</text>
+<path class="ar" d="M330 96 L120 150" marker-end="url(#m1)"/><path class="ar" d="M366 96 L300 150" marker-end="url(#m1)"/><path class="ar" d="M394 96 L470 150" marker-end="url(#m1)"/><path class="ar" d="M430 96 L650 150" marker-end="url(#m1)"/>
+<text x="110" y="168" text-anchor="middle" font-size="13">100 ≤ k &lt; 120</text><text x="290" y="168" text-anchor="middle" font-size="13">120 ≤ k &lt; 150</text><text x="480" y="168" text-anchor="middle" font-size="13">150 ≤ k &lt; 180</text><text x="660" y="168" text-anchor="middle" font-size="13">180 ≤ k</text>
+<path class="ar" d="M290 176 V204" marker-end="url(#m1)"/>
+<text x="170" y="228" font-size="14" font-weight="600" fill="var(--ok)" style="fill:var(--ok)">Feuille</text>
+<rect class="bx" x="246" y="208" width="88" height="34" rx="6"/>
+<text x="276" y="230" text-anchor="middle" font-size="15">120</text><text x="306" y="230" text-anchor="middle" font-size="15">130</text>
+<path class="ar" d="M334 225 H380" marker-end="url(#m1)"/><text x="388" y="230" font-size="13">vers la feuille suivante (next)</text>
+<path class="ar" d="M276 242 V268" marker-end="url(#m1)"/><path class="ar" d="M306 242 V268" marker-end="url(#m1)"/>
+<text x="246" y="290" font-size="13">vers les enregistrements avec ces k (ou les tuples stockés dans la feuille)</text>
+</svg></div>
+
+<h3>Propriétés d'équilibrage</h3>
+<ul><li><b>Hauteur :</b> toutes les feuilles sont au même niveau, le plus bas.</li><li><b>Fan-out :</b> tous les nœuds sont au moins à moitié pleins, sauf la racine.</li></ul>
+<div style="overflow-x:auto"><table>
+<thead><tr><th></th><th>Max pointeurs</th><th>Max clés</th><th>Min pointeurs actifs</th><th>Min clés</th></tr></thead>
+<tbody>
+<tr><td>Non-feuille</td><td>f <small>(4)</small></td><td>f − 1 <small>(3)</small></td><td>⌈f/2⌉ <small>(2)</small></td><td>⌈f/2⌉ − 1 <small>(1)</small></td></tr>
+<tr><td>Racine</td><td>f <small>(4)</small></td><td>f − 1 <small>(3)</small></td><td>2</td><td>1</td></tr>
+<tr><td>Feuille</td><td>f <small>(4)</small></td><td>f − 1 <small>(3)</small></td><td>⌈f/2⌉ <small>(2)</small></td><td>⌈f/2⌉ − 1 <small>(1)</small></td></tr>
+</tbody></table></div>
+<p class="mute" style="font-size:14px">Entre parenthèses : les valeurs pour f = 4, le fan-out des exemples.</p>
+
+<h2 id="rech">Recherches</h2>
+<p>On part de la racine et on suit, à chaque nœud, le pointeur dont la plage contient la clé. Pour une <b>plage</b>, on cherche la borne du bas, puis on suit les pointeurs <b>next</b> des feuilles jusqu'à la borne du haut. (Les feuilles ont souvent aussi un pointeur <b>prev</b> ; seul next est montré.)</p>
+<div class="anim" id="a-rech"><h4>Recherches dans l'arbre</h4>
+<div class="qs"><button data-q="179" class="on">k = 179</button><button data-q="32">k = 32</button><button data-q="rng">32 &lt; k &lt; 179</button></div>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io">E/S : <b>0</b></span></div></div>
+
+<h2 id="ins">Insertion</h2>
+<p>On cherche la feuille où la clé doit aller et on l'insère. Si la feuille est <b>pleine</b>, on la <b>divise</b> en deux et on ajoute au parent un pointeur vers le nouveau nœud. Le parent peut devenir plein à son tour : la division peut <b>se propager jusqu'à la racine</b>. Diviser la racine crée une nouvelle racine à 2 pointeurs, et l'arbre grandit d'un niveau (c'est pour ça que la racine peut avoir peu de clés).</p>
+<div class="anim" id="a-ins"><h4>Deux insertions (la 2ᵉ se fait sur l'arbre obtenu après la 1ʳᵉ)</h4>
+<div class="qs"><button data-q="32" class="on">Insérer 32</button><button data-q="152">Insérer 152</button></div>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io">E/S : <b>0</b></span></div></div>
+
+<h2 id="sup">Suppression</h2>
+<p>On cherche la clé et on la supprime. Si le nœud devient <b>trop vide</b> : on <b>vole</b> une clé à un frère qui en a assez, sinon on <b>fusionne</b> (coalesce) avec un frère. La fusion peut se propager jusqu'à la racine ; quand la racine devient vide, l'arbre rétrécit d'un niveau.</p>
+<div class="anim" id="a-sup"><h4>Deux suppressions (la 2ᵉ se fait sur l'arbre obtenu après la 1ʳᵉ)</h4>
+<div class="qs"><button data-q="130" class="on">Supprimer 130 (vol)</button><button data-q="179">Supprimer 179 (fusion)</button></div>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io">E/S : <b>0</b></span></div></div>
+<p class="mute" style="font-size:15px">Implémenter la suppression d'un arbre B+ externe est assez difficile : c'est un bon exercice si tu veux « hacker » sur les systèmes.</p>
+
+<style>
+.cost{display:grid;gap:8px;margin:12px 0}
+.cost div{display:grid;grid-template-columns:7em minmax(0,1fr);gap:12px;align-items:center;font-size:16px}
+.cost b{font-size:20px;text-align:right}
+.lv{display:grid;gap:6px;margin:14px 0}
+.lv .r{display:grid;grid-template-columns:5.5em minmax(0,1fr) 9.5em;gap:10px;align-items:center;font-size:15px}
+.lv .t{height:18px;background:var(--rd);border-radius:3px}
+.lv .r b{text-align:right}
+</style>
+<h2 id="perf">Performance des arbres B+</h2>
+<p><b>Combien d'E/S par opération ?</b></p>
+<div class="cost">
+<div><b>h</b><span>la hauteur de l'arbre (on descend d'un niveau = 1 page lue)</span></div>
+<div><b>+ 1 ou 2</b><span>pour manipuler les vrais enregistrements</span></div>
+<div><b>+ h</b><span>pour la réorganisation (division ou fusion), rare si h est grand</span></div>
+<div><b>− 1</b><span>si la racine est gardée en mémoire</span></div>
+</div>
+<p><b>Quelle est la taille de h ?</b> Environ <b>log<sub>fan-out</sub> N</b>, où N est le nombre de blocs. Le fan-out est grand (des centaines) car beaucoup de clés et de pointeurs tiennent dans un bloc. <b>4 niveaux suffisent</b> pour beaucoup de tables : avec f = 200, ça donne environ 1,6 milliard de tuples.</p>
+<div class="lv" id="lv"></div>
+<p class="mute" style="font-size:14px">Chaque niveau a 200 fois plus de pointeurs que le précédent : 200⁴ = 1,6 milliard.</p>
+
+<h2 id="trie">Comment garder une table triée ?</h2>
+<p>On revient à la question clé, avec la note sur les index clusterisés : les pages n'ont pas besoin d'être <b>physiquement</b> dans l'ordre, tant qu'on peut les lire dans l'ordre à travers l'index.</p>
+<div class="anim" id="a-trie"><h4>Du fichier trié à un fichier d'arbre B+</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<p>Beaucoup de SGBDR stockent les tables comme des <b>fichiers d'arbre B+</b> : tout le fichier est un index en arbre B+, et les feuilles contiennent les <b>tuples</b> eux-mêmes (au lieu de pointeurs vers les tuples).</p>
+</main>
+
+<script>
+{
+const $=(r,s)=>r.querySelector(s);
+const cl=o=>JSON.parse(JSON.stringify(o));
+
+/* ---------- moteur de scène : éléments à clé qui glissent ---------- */
+function Scene(host,W,H){
+  const sc=document.createElement('div');sc.className='sc';host.appendChild(sc);
+  host.style.aspectRatio=W+'/'+H;sc.style.width=W+'px';sc.style.height=H+'px';
+  const fit=()=>{sc.style.transform='scale('+(host.clientWidth/W)+')'};
+  const ro=new ResizeObserver(fit);ro.observe(host);fit();
+  const m=new Map();
+  function tr(e){
+    if(e.t=='ln'){const dx=e.x2-e.x1,dy=e.y2-e.y1;return['translate('+e.x1+'px,'+e.y1+'px) rotate('+(Math.atan2(dy,dx)*180/Math.PI)+'deg)',Math.hypot(dx,dy)]}
+    return['translate('+e.x+'px,'+e.y+'px)',e.w]
+  }
+  return function(els){
+    const seen=new Set();
+    for(const k in els){
+      const e=els[k];seen.add(k);let d=m.get(k),fresh=false;
+      if(d&&d._g){clearTimeout(d._t);d._g=false}
+      if(!d){d=document.createElement('div');sc.appendChild(d);m.set(k,d);fresh=true}
+      d.className='el '+e.t+' '+(e.cls||'');
+      const [t,w]=tr(e);
+      if(e.t!='ln')d.style.height=e.h+'px';
+      if(e.html!=null&&d._h!==e.html){d.innerHTML=e.html;d._h=e.html}
+      if(fresh){d.style.transition='none';d.style.width=w+'px';d.style.transform=e.from?'translate('+e.from[0]+'px,'+e.from[1]+'px)':t;d.style.opacity=0;d.getBoundingClientRect();d.style.transition=''}
+      d.style.width=w+'px';d.style.transform=t;d.style.opacity=e.op==null?1:e.op;
+    }
+    for(const [k,d] of m)if(!seen.has(k)&&!d._g){d._g=true;d.style.opacity=0;d._t=setTimeout(()=>{d.remove();m.delete(k)},600)}
+  }
+}
+const box=(x,y,w,h,cls)=>({t:'box',x,y,w,h,cls});
+const chip=(x,y,w,h,html,cls)=>({t:'chip',x,y,w,h,html:String(html),cls});
+const tx=(x,y,html,cls,w)=>({t:'tx',x,y,w:w||200,h:20,html,cls});
+const ln=(x1,y1,x2,y2,cls)=>({t:'ln',x1,y1,x2,y2,cls});
+
+/* ---------- lecteur pas à pas ---------- */
+function mk(id,W,H){
+  const root=document.getElementById(id),scene=Scene($(root,'.stage'),W,H),w={steps:[],i:0,t:null};
+  const play=$(root,'[data-a=play]');
+  function stop(){clearInterval(w.t);w.t=null;play.textContent='Lecture auto'}
+  function show(){const s=w.steps[w.i];scene(s.els);$(root,'.io b').textContent=s.io==null?'–':s.io;$(root,'.msg').innerHTML=s.msg;$(root,'.pos').textContent='Étape '+(w.i+1)+'/'+w.steps.length;$(root,'[data-a=prev]').disabled=w.i==0;$(root,'[data-a=next]').disabled=w.i==w.steps.length-1}
+  w.load=st=>{stop();w.steps=st;w.i=0;show()};
+  root.addEventListener('click',e=>{
+    const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.q){root.querySelectorAll('[data-q]').forEach(x=>x.classList.toggle('on',x==b));w.onq(b.dataset.q);return}
+    const a=b.dataset.a;
+    if(a=='prev'&&w.i>0){stop();w.i--;show()}
+    if(a=='next'&&w.i<w.steps.length-1){stop();w.i++;show()}
+    if(a=='reset'){stop();w.i=0;show()}
+    if(a=='play'){if(w.t){stop();return}if(w.i==w.steps.length-1){w.i=0;show()}play.textContent='Pause';w.t=setInterval(()=>{if(w.i<w.steps.length-1){w.i++;show()}else stop()},1700)}
+  });
+  return w;
+}
+
+/* ---------- table Etudiants + index nom ---------- */
+const ET=[[[123,'Milhouse',10],[142,'Bart',10],[279,'Jessica',10],[345,'Martin',8]],[[456,'Ralph',8],[512,'Nelson',10],[679,'Sherri',10],[697,'Terri',10]],[[857,'Lisa',8],[912,'Windel',8],[997,'Jessica',8]]];
+const NOMS=[['Bart',[142]],['Jessica',[279,997]],['Lisa',[857]],['Martin',[345]],['Milhouse',[123]],['Nelson',[512]],['Ralph',[456]],['Sherri',[679]],['Terri',[697]],['Windel',[912]]];
+const py=i=>24+i*112,rowY=id=>{for(let p=0;p<3;p++){const r=ET[p].findIndex(t=>t[0]==id);if(r>=0)return py(p)+8+r*23}};
+function etEls(o){
+  o=o||{};const E={};
+  ET.forEach((pg,p)=>{E['pg'+p]=box(20,py(p),300,102,(o.pg||{})[p]);E['pl'+p]=tx(330,py(p)+40,'Page '+(p+1));
+    pg.forEach(([id,n,no],r)=>{E['t'+id]=chip(28,py(p)+8+r*23,284,21,'<b>'+id+'</b><span>'+n+'</span><i>'+no+'</i>','row '+((o.t||{})[id]||''))})});
+  E.lt=tx(20,py(3)-2,'etudiants.mkd');
+  if(o.idx){
+    E.ib=box(500,24,190,NOMS.length*23+14,o.ib);E.il=tx(500,NOMS.length*23+44,o.idxName||'nom.ind');
+    NOMS.forEach(([n,ids],i)=>{const y=31+i*23;E['n'+n]=chip(508,y,174,21,n,(o.n||{})[n]);
+      ids.forEach(id=>{E['p'+n+id]=ln(508,y+10,314,rowY(id)+10,(o.on||[]).includes(n+id)?'on':'')})});
+  }
+  return E;
+}
+{
+  const w=mk('a-fonc',760,384),S=[];
+  S.push({els:etEls(),msg:'La table <b>Etudiants</b> (ID, nom, note) est stockée en pages de 4 tuples, triée sur ID.',io:null});
+  S.push({els:etEls({pg:{0:'read'}}),msg:'<code>SELECT * FROM Etudiants WHERE ID = 912;</code> Méthode par défaut : <b>scan séquentiel</b>. <span class="rd">Lecture de la page 1.</span>',io:1});
+  S.push({els:etEls({pg:{0:'done',1:'read'}}),msg:'<span class="rd">Page 2.</span> On lit chaque page et chaque enregistrement…',io:2});
+  S.push({els:etEls({pg:{0:'done',1:'done',2:'read'},t:{912:'hit'}}),msg:'<span class="rd">Page 3</span> : 912 trouvé. Ici 3 E/S, mais pour une grande table c\'est <b>très lent</b>.',io:3});
+  S.push({els:etEls({pg:{1:'read'}}),msg:'Le fichier est <b>trié sur ID</b> : on peut faire une <b>recherche binaire</b>. Page du milieu : 912 &gt; 697, donc plus loin.',io:1});
+  S.push({els:etEls({pg:{1:'done',2:'read'},t:{912:'hit'}}),msg:'<span class="rd">Page 3</span> : trouvé en 2 E/S. <b>Question clé : comment garder ça efficace</b> quand la table change ?',io:2});
+  S.push({els:etEls({idx:1}),msg:'Un <b>index</b> : une structure persistante à part (<code>nom.ind</code>), triée par nom, avec un pointeur vers chaque tuple.',io:null});
+  S.push({els:etEls({idx:1,ib:'leaf'}),msg:'L\'index ne garde que le nom et un pointeur : il est <b>beaucoup plus petit</b> que la table.',io:null});
+  w.load(S);
+}
+
+/* ---------- 1. naïve ---------- */
+{
+  const ORD=[[857,'Lisa',8],[512,'Nelson',10],[279,'Jessica',10],[912,'Windel',8],[345,'Martin',8],[697,'Terri',10],[123,'Milhouse',10]];
+  const W=760,PX=420,ppy=i=>14+i*76;
+  const w=mk('a-naive',W,330),S=[];
+  const rowH='<b>ID</b>';
+  function els(list,incoming,cls){
+    const E={};E.sl=tx(20,14,'Insertion suivante','b');E.slb=box(20,38,270,36,'');E.pt=tx(PX,-4,'PAGES','b');
+    const np=Math.ceil(list.length/2);
+    for(let p=0;p<np;p++){E['pg'+p]=box(PX,ppy(p),280,64,(cls||{})[p]);E['pl'+p]=tx(PX+292,ppy(p)+20,'pg'+(p+1))}
+    list.forEach((t,i)=>{const p=i>>1,r=i&1;E['t'+t[0]]=chip(PX+8,ppy(p)+7+r*27,264,23,'<b>'+t[0]+'</b><span>'+t[1]+'</span><i>'+t[2]+'</i>','row '+(incoming&&t[0]==incoming.hit?'hit':''))});
+    if(incoming&&incoming.t)E['t'+incoming.t[0]]=chip(26,44,258,24,'<b>'+incoming.t[0]+'</b><span>'+incoming.t[1]+'</span><i>'+incoming.t[2]+'</i>','row new');
+    return E;
+  }
+  let cur=[],io=0;
+  S.push({els:els([]),msg:'Pages de <b>2 tuples</b>. On veut garder le fichier <b>toujours trié</b> sur ID.',io:0});
+  ORD.forEach(t=>{
+    S.push({els:els(cur,{t}),msg:'Insertion suivante : <b>'+t[0]+' '+t[1]+'</b>.',io});
+    const nx=[...cur,t].sort((a,b)=>a[0]-b[0]);
+    const ch=(l,p)=>l.slice(p*2,p*2+2).map(x=>x[0]).join();
+    const op=Math.ceil(cur.length/2),npg=Math.ceil(nx.length/2),cls={},mod=[],nw=[];
+    for(let p=0;p<npg;p++){if(p>=op){cls[p]='new';nw.push(p)}else if(ch(cur,p)!=ch(nx,p)){cls[p]='write';mod.push(p)}}
+    const first=Math.min(mod.length?mod[0]:99,nw.length?nw[0]:99),srch=[];for(let p=0;p<first&&p<op;p++){cls[p]='read';srch.push(p)}
+    const c=srch.length+2*mod.length+nw.length;io+=c;
+    let m='Le tuple va à sa place et <b>décale</b> les suivants. ';
+    if(srch.length)m+='<span class="rd">Lue pour chercher : '+srch.map(p=>'pg'+(p+1)).join(', ')+'</span> (1 E/S chacune, pas réécrite). ';
+    if(mod.length)m+='<span class="wr">Pages réécrites : '+mod.map(p=>'pg'+(p+1)).join(', ')+'</span> (lire + écrire = 2 E/S chacune). ';
+    if(nw.length)m+='<span class="wr">Nouvelle page pg'+(nw[0]+1)+'</span> (1 écriture). ';
+    m+='<b>Coût : '+c+' E/S.</b>';
+    cur=nx;S.push({els:els(cur,{hit:t[0]},cls),msg:m,io});
+  });
+  S.push({els:els(cur),msg:'Table triée, 4 pages. Total <b>'+io+' E/S</b> pour 7 insertions. Une insertion au début d\'une table de b pages touche presque toutes les pages : jusqu\'à <b>2 × b E/S</b>.',io});
+  w.load(S);
+}
+
+/* ---------- 2. dense ---------- */
+{
+  const w=mk('a-dense',760,384),S=[],B={idx:1,idxName:'nom.idx'};
+  S.push({els:etEls(B),msg:'<code>nom.idx</code> : une entrée par tuple, triée par nom. Chaque entrée pointe vers une <b>page et un offset</b>.',io:0});
+  S.push({els:etEls({...B,ib:'read',n:{Nelson:'hit'}}),msg:'Chercher <b>Nelson</b> : <span class="rd">lecture de l\'index</span> (trié, donc rapide).',io:1});
+  S.push({els:etEls({...B,ib:'done',n:{Nelson:'hit'},on:['Nelson512'],pg:{1:'read'},t:{512:'hit'}}),msg:'On suit le pointeur : <span class="rd">lecture de la page 2</span>, offset 2. Trouvé.',io:2});
+  S.push({els:etEls({...B,ib:'read',n:{Jessica:'hit'}}),msg:'Chercher <b>Jessica</b> : il y en a deux, donc deux pointeurs.',io:1});
+  S.push({els:etEls({...B,ib:'done',n:{Jessica:'hit'},on:['Jessica279','Jessica997'],pg:{0:'read',2:'read'},t:{279:'hit',997:'hit'}}),msg:'Une page lue par pointeur : pages 1 et 3. La table n\'est <b>pas triée par nom</b> : c\'est un index <b>non clusterisé</b>.',io:3});
+  S.push({els:etEls(B),msg:'Pour insérer un étudiant, il faut garder l\'index trié. Sur disque, c\'est le <b>même problème que la solution naïve</b>, mais à plus petite échelle.',io:null});
+  w.load(S);
+}
+
+/* ---------- 3. clairsemé ---------- */
+const PG=[['100','108','119','121'],['123','129','…'],['192','197','…'],['200','202','…'],['901','907','…'],['996','997','…']];
+const IP=[[100,123,192,200],[901,996]];
+function spEls(o){
+  o=o||{};const E={},order=o.order||[0,1,2,3,4,5],Y=o.y||150,ord=order.slice();
+  const px=p=>14+ord.indexOf(p)*124;
+  PG.forEach((ks,p)=>{const x=px(p);E['pg'+p]=box(x,Y,108,66,(o.pg||{})[p]||o.pgAll||'');E['pl'+ord.indexOf(p)]=tx(x+40,Y+70,'pg'+(ord.indexOf(p)+1));
+    ks.forEach((k,i)=>{const key=k=='…'?'d'+p:'k'+k;E[key]=chip(x+6+(i%2)*49,Y+6+(i>>1)*29,46,25,k,k=='…'?'dot':(o.k||{})[k])})});
+  if(o.index!==false){
+    const iy=o.iy||30;let ix=[150,480];
+    IP.forEach((ks,b)=>{E['ip'+b]=box(ix[b],iy,ks.length*48+10,36,(o.ip||{})[b]);
+      ks.forEach((k,i)=>{const cx=ix[b]+5+i*48;E['i'+k]=chip(cx,iy+5,46,26,k,(o.ik||{})[k]);
+        const p=PG.findIndex(pg=>pg[0]==k);E['e'+k]=ln(cx+23,iy+31,px(p)+54,Y-1,(o.on||[]).includes(k)?'on':'')})});
+    E.il=tx(20,iy+8,o.iname||'Index clairsemé','b');
+  }
+  E.dl=tx(20,Y+92,'Pages de données (etudiants.mkd)');
+  (o.ov||[]).forEach((ks,j)=>{const x=px(0),y=Y+110+j*48;E['ov'+j]=box(x,y,108,38,'ov '+((o.ovc||{})[j]||''));E['ol'+j]=ln(x+6,j?y-10:Y+66,x+6,y,'no');
+    ks.forEach((k,i)=>{E['k'+k]=chip(x+6+i*49,y+6,46,25,k,(o.k||{})[k]);if(o.from&&o.from[k])E['k'+k].from=o.from[k]})});
+  if((o.ov||[]).length)E.ovl=tx(px(0)+118,Y+118,'bloc de débordement','b');
+  return E;
+}
+{
+  const w=mk('a-clair',760,360),S=[];
+  S.push({els:spEls(),msg:'Données <b>triées une fois</b> à l\'ingestion. L\'index garde <b>une clé par page</b> : la plus petite.',io:0});
+  S.push({els:spEls({ip:{0:'read'},ik:{192:'hit'}}),msg:'Chercher <b>197</b> : <span class="rd">lecture de l\'index</span>. 192 ≤ 197 &lt; 200, donc si 197 existe, il est dans pg3.',io:1});
+  S.push({els:spEls({ip:{0:'done'},ik:{192:'hit'},on:[192],pg:{2:'read'},k:{197:'hit'}}),msg:'On suit le pointeur et on <span class="rd">scanne pg3</span> : 197 trouvé. <b>2 E/S.</b>',io:2});
+  S.push({els:spEls({pgAll:'leaf'}),msg:'Il faut que les pages de données soient <b>triées</b> : c\'est un index <b>clusterisé</b>. Il est beaucoup plus petit qu\'un index dense.',io:null});
+  S.push({els:spEls({order:[0,5,3,2,4,1]}),msg:'<b>Note sur les index clusterisés :</b> les pages n\'ont pas besoin d\'être <b>physiquement</b> triées. Si on peut lire les b pages dans l\'ordre en b E/S (en suivant l\'index), on a les mêmes avantages.',io:null});
+  S.push({els:spEls(),msg:'On revient aux pages dans l\'ordre. <b>Gestion des insertions :</b> insérer un tuple avec la clé <b>107</b>.',io:null});
+  S.push({els:spEls({ov:[['107']],ovc:{0:'write'},k:{107:'new'},from:{107:[60,40]}}),msg:'107 va dans pg1, mais pg1 est pleine. On ne décale rien : on <b>chaîne un bloc de débordement</b> à pg1.',io:null});
+  S.push({els:spEls({ov:[['107']],k:{129:'del'}}),msg:'<b>Supprimer 129</b> : on l\'efface de pg2. Les suppressions peuvent laisser des <b>pages vides</b>.',io:null});
+  S.push({els:spEls({ov:[['107','104'],['105','106']],ovc:{0:'miss',1:'miss'},k:{129:'del'}}),msg:'Les chaînes de débordement et les blocs vides <b>dégradent les performances</b>. Si les données sont mal réparties, une recherche peut devoir scanner une longue chaîne, au pire toutes les données. <span class="mute">(104, 105, 106 : exemple ajouté pour illustrer.)</span>',io:null});
+  w.load(S);
+}
+
+/* ---------- 4. multi-niveaux ---------- */
+{
+  const w=mk('a-multi',760,360),S=[];
+  const IB=[['100','123','…','192'],['200','…'],['901','…','996']],IBX=[150,400,560],TOP=['100','200','…','901'];
+  function els(o){
+    const E=spEls({index:false,y:200,ov:[['107']],pg:o.pg,k:o.k});
+    E.dl.html='Blocs de données';
+    IB.forEach((ks,b)=>{E['ib'+b]=box(IBX[b],110,ks.length*48+10,36,(o.ib||{})[b]);
+      ks.forEach((k,i)=>{const cx=IBX[b]+5+i*48;E['j'+b+i]=chip(cx,115,46,26,k,k=='…'?'dot':((o.jk||{})[k]||''));
+        if(k!='…'){const p=PG.findIndex(pg=>pg[0]==k);E['f'+k]=ln(cx+23,141,14+p*124+54,199,(o.on||[]).includes(k)?'on':'')}})});
+    E.bl=tx(20,118,'Blocs d\'index','b');
+    if(o.top){E.tb=box(290,20,4*48+10,36,o.tb);TOP.forEach((k,i)=>{const cx=295+i*48;E['tk'+i]=chip(cx,25,46,26,k,k=='…'?'dot':((o.tk||{})[k]||''));E.tb.from=[290,-40];E['tk'+i].from=[cx,-35];
+      const b=[0,1,null,2][i];if(b!=null)E['g'+i]=ln(cx+23,51,IBX[b]+30,109,(o.on||[]).includes('t'+k)?'on':'')});E.tl=tx(20,28,'Niveau du haut (en mémoire)','b')}
+    return E;
+  }
+  S.push({els:els({}),msg:'L\'index clairsemé (blocs d\'index) est devenu <b>trop grand</b>.',io:null});
+  S.push({els:els({top:1}),msg:'On ajoute une <b>couche d\'index clairsemé par-dessus</b> : une clé par bloc d\'index. Ça forme un arbre. Le niveau du haut reste <b>en mémoire</b>.',io:0});
+  S.push({els:els({top:1,tb:'read',tk:{100:'hit'},on:['t100']}),msg:'Rechercher <b>197</b> : niveau du haut (en mémoire, 0 E/S). 100 ≤ 197 &lt; 200 → premier bloc d\'index.',io:0});
+  S.push({els:els({top:1,tb:'done',tk:{100:'hit'},on:['t100','192'],ib:{0:'read'},jk:{192:'hit'}}),msg:'<span class="rd">Lecture du bloc d\'index</span> : 192 ≤ 197 → pg3.',io:1});
+  S.push({els:els({top:1,tb:'done',tk:{100:'hit'},on:['t100','192'],ib:{0:'done'},jk:{192:'hit'},pg:{2:'read'},k:{197:'hit'}}),msg:'<span class="rd">Lecture de pg3</span> : 197 trouvé. <b>2 E/S = profondeur − 1</b> (le haut est en mémoire).',io:2});
+  w.load(S);
+}
+
+/* ---------- arbres B+ ---------- */
+const T0={r:'r',n:{r:{k:[100],c:['a','b']},a:{k:[30],c:['l1','l2']},b:{k:[120,150,180],c:['l3','l4','l5','l6']},l1:{k:[3,5,11]},l2:{k:[30,35]},l3:{k:[100,101,110]},l4:{k:[120,130]},l5:{k:[150,156,179]},l6:{k:[180,200]}}};
+const TW=760,CW=28,NH=34;
+function treeEls(T,h){
+  h=h||{};const N=T.n,pos={},E={},leaves=[],lev={};
+  (function walk(id,d){lev[id]=d;if(N[id].c)N[id].c.forEach(c=>walk(c,d+1));else leaves.push(id)})(T.r,0);
+  const wd=id=>8+CW*(N[id].c?Math.max(1,N[id].k.length):Math.max(3,N[id].k.length));
+  const gap=10,tot=leaves.reduce((s,l)=>s+wd(l),0)+gap*(leaves.length-1);let x=(TW-tot)/2;
+  const Y=d=>16+d*92;
+  leaves.forEach(l=>{pos[l]={x,y:Y(lev[l]),w:wd(l)};x+=wd(l)+gap});
+  (function place(id){const n=N[id];if(!n.c)return pos[id].x+pos[id].w/2;const cs=n.c.map(place),cx=(cs[0]+cs[cs.length-1])/2;pos[id]={x:cx-wd(id)/2,y:Y(lev[id]),w:wd(id)};return cx})(T.r);
+  for(const id in pos){const p=pos[id],n=N[id],lf=!n.c;
+    E['n'+id]=box(p.x,p.y,p.w,NH,(h.nd||{})[id]);
+    n.k.forEach((k,j)=>{const key=(lf?'l':'i')+k;E[key]=chip(p.x+4+j*CW,p.y+4,CW-2,NH-8,k,((h.k||{})[key]||'')+' sm');if(h.from&&h.from[key])E[key].from=h.from[key]});
+    if(n.c)n.c.forEach((c,j)=>{const q=pos[c];E['e'+id+c]=ln(p.x+4+j*CW,p.y+NH,q.x+q.w/2,q.y-1,(h.ed||[]).includes(c)?'on':'')});
+  }
+  for(let i=0;i<leaves.length-1;i++){const a=pos[leaves[i]],b=pos[leaves[i+1]];E['c'+leaves[i]+leaves[i+1]]=ln(a.x+a.w,a.y+NH/2,b.x-1,b.y+NH/2,(h.ch||[]).includes(leaves[i])?'on':'')}
+  if(h.pg)leaves.forEach((l,i)=>{E['pg'+l]=tx(pos[l].x+pos[l].w/2-12,pos[l].y+NH+4,'pg'+(i+1))});
+  if(h.note)E.note=tx(h.note[0],h.note[1],h.note[2],'r',300);
+  return E;
+}
+/* parcours cumulatif */
+function walk(T,intro,steps,end,base){
+  const S=[],nd={},ed=[],ch=[],k={};let io=0;
+  S.push({els:treeEls(T,{...base}),msg:intro,io:0});
+  steps.forEach(x=>{for(const q in nd)if(nd[q]=='read')nd[q]='done';if(x.io!=null)io+=x.io;else if(x.n)io+=1;if(x.n)nd[x.n]=x.miss?'miss':'read';if(x.e)ed.push(x.e);if(x.c)ch.push(x.c);(x.h||[]).forEach(q=>k[q]='hit');
+    S.push({els:treeEls(x.T||T,{nd:{...nd},ed:[...ed],ch:[...ch],k:{...k,...(x.k||{})},from:x.from,note:x.note}),msg:x.m,io:x.io2!=null?x.io2:io})});
+  if(end)S.push({els:treeEls(T,{nd:Object.fromEntries(Object.entries(nd).map(([a,v])=>[a,v=='miss'?'miss':'done'])),ed,ch,k}),msg:end(io),io});
+  return S;
+}
+{
+  const w=mk('a-struct',TW,300),S=[];
+  S.push({els:treeEls(T0),msg:'Un arbre B+ avec un fan-out maximal de 4 : au plus 4 pointeurs et 3 clés par nœud.',io:null});
+  S.push({els:treeEls(T0,{pg:1,nd:{l1:'leaf',l2:'leaf',l3:'leaf',l4:'leaf',l5:'leaf',l6:'leaf'}}),msg:'Le niveau du bas (feuilles) : soit les <b>vraies pages</b> de la table (si clusterisé), soit un <b>index dense</b> sur ces pages.',io:null});
+  S.push({els:treeEls(T0,{pg:1,ch:['l1','l2','l3','l4','l5']}),msg:'Les feuilles sont des <b>pages chaînées</b> : chacune pointe vers la suivante.',io:null});
+  S.push({els:treeEls(T0,{nd:{r:'read',a:'done',b:'done'}}),msg:'Au-dessus : des <b>index clairsemés à plusieurs niveaux</b>. L\'arbre est <b>k-aire et équilibré</b> : toutes les feuilles sont à la même profondeur.',io:null});
+  S.push({els:treeEls(T0),msg:'Pas de pages de débordement : l\'arbre <b>sépare</b> et <b>fusionne</b> des nœuds à n\'importe quel niveau (voir Insertion et Suppression).',io:null});
+  w.load(S);
+}
+{
+  const w=mk('a-rech',TW,300);
+  const Q={
+    '179':()=>walk(T0,'<code>SELECT * FROM R WHERE k = 179;</code> On part de la racine.',[
+      {n:'r',m:'<span class="rd">Racine [100]</span> : 179 ≥ 100 → à droite.'},
+      {n:'b',e:'b',m:'<span class="rd">Nœud [120 150 180]</span> : 150 ≤ 179 &lt; 180 → 3ᵉ pointeur.'},
+      {n:'l5',e:'l5',h:['l179'],m:'<span class="rd">Feuille [150 156 179]</span> : <b>179 trouvé</b>.'}],io=>'Total <b>'+io+' E/S</b> = hauteur de l\'arbre.'),
+    '32':()=>walk(T0,'<code>SELECT * FROM R WHERE k = 32;</code>',[
+      {n:'r',m:'<span class="rd">Racine [100]</span> : 32 &lt; 100 → à gauche.'},
+      {n:'a',e:'a',m:'<span class="rd">Nœud [30]</span> : 32 ≥ 30 → à droite.'},
+      {n:'l2',e:'l2',miss:1,m:'<span class="rd">Feuille [30 35]</span> : 32 n\'y est pas → <b class="wr">Not found</b>.'}],io=>'<b>'+io+' E/S</b> pour savoir que 32 n\'existe pas.'),
+    'rng':()=>walk(T0,'<code>SELECT * FROM R WHERE k &gt; 32 AND k &lt; 179;</code> D\'abord, on cherche 32.',[
+      {n:'r',m:'<span class="rd">Racine</span> : 32 &lt; 100 → à gauche.'},
+      {n:'a',e:'a',m:'<span class="rd">Nœud [30]</span> : 32 ≥ 30 → à droite.'},
+      {n:'l2',e:'l2',h:['l35'],m:'<span class="rd">Feuille [30 35]</span> : on garde 35. Ensuite on suit le pointeur <b>next</b>.'},
+      {n:'l3',c:'l2',h:['l100','l101','l110'],m:'<span class="rd">Feuille suivante</span> : 100, 101, 110.'},
+      {n:'l4',c:'l3',h:['l120','l130'],m:'<span class="rd">Feuille suivante</span> : 120, 130.'},
+      {n:'l5',c:'l4',h:['l150','l156'],m:'<span class="rd">Feuille suivante</span> : 150, 156. On atteint 179, la <b>borne du haut</b> : on s\'arrête.'}],io=>'Résultat : 35, 100, 101, 110, 120, 130, 150, 156. <b>'+io+' E/S</b> = hauteur + feuilles suivantes.')
+  };
+  w.onq=q=>w.load(Q[q]());w.onq('179');
+}
+/* insertion */
+const T1=cl(T0);T1.n.l2.k=[30,32,35];
+{
+  const w=mk('a-ins',TW,300);
+  function i32(){
+    const S=walk(T0,'Insérer un enregistrement avec la clé <b>32</b>. On cherche l\'endroit où elle doit aller.',[
+      {n:'r',m:'<span class="rd">Racine</span> : 32 &lt; 100 → à gauche.'},
+      {n:'a',e:'a',m:'<span class="rd">Nœud [30]</span> : 32 ≥ 30 → à droite.'},
+      {n:'l2',e:'l2',m:'<span class="rd">Feuille [30 35]</span> : il reste une place.'},
+      {T:T1,n:'l2',io:1,k:{l32:'new'},from:{l32:[300,-30]},m:'<span class="wr">On insère 32 juste là</span> et on réécrit la feuille. Pas de division.'}]);
+    return S;
+  }
+  function i152(){
+    const A=cl(T1);A.n.l5.k=[150,152,156,179];
+    const B=cl(A);B.n.l5.k=[150,152];B.n.l5b={k:[156,179]};B.n.b.c=['l3','l4','l5','l5b','l6'];
+    const C=cl(B);C.n.b.k=[120,150,156,180];
+    const D=cl(C);D.n.b.k=[120,150];D.n.b.c=['l3','l4','l5'];D.n.b2={k:[180],c:['l5b','l6']};D.n.r.k=[100,156];D.n.r.c=['a','b','b2'];
+    return walk(T1,'Insérer la clé <b>152</b> (dans l\'arbre après l\'insertion de 32).',[
+      {n:'r',m:'<span class="rd">Racine</span> : 152 ≥ 100 → à droite.'},
+      {n:'b',e:'b',m:'<span class="rd">Nœud [120 150 180]</span> : 150 ≤ 152 &lt; 180.'},
+      {n:'l5',e:'l5',m:'<span class="rd">Feuille [150 156 179]</span> : elle est <b>déjà pleine</b> (3 clés).'},
+      {T:A,n:'l5',io:0,miss:1,k:{l152:'new'},from:{l152:[560,-30]},m:'Avec 152, elle aurait <b class="wr">4 clés : trop !</b> Il faut <b>diviser</b> le nœud.'},
+      {T:B,io:2,k:{l152:'new'},m:'<span class="wr">Division</span> : [150 152] et un <b>nouveau nœud</b> [156 179]. <span class="wr">On écrit les 2 feuilles</span> (2 E/S).'},
+      {T:C,n:'b',io:0,miss:1,k:{l152:'new',i156:'new'},from:{i156:[600,200]},m:'Il faut ajouter au <b>parent</b> un pointeur vers le nouveau nœud (clé 156)… et maintenant le parent a <b class="wr">4 clés : plein !</b>'},
+      {T:D,io:3,k:{l152:'new',i156:'new'},m:'<span class="wr">Division du parent</span> : [120 150] et [180]. La clé du milieu, <b>156, monte à la racine</b> → [100 156]. <span class="wr">On écrit les 2 nœuds et la racine</span> (3 E/S).'},
+      {T:D,io:0,io2:null,k:{},m:'Terminé : 3 lectures + 5 écritures. L\'arbre reste équilibré. Au pire, la division se propage jusqu\'à la racine et l\'arbre grandit d\'un niveau.'}]);
+  }
+  w.onq=q=>w.load(q=='32'?i32():i152());w.onq('32');
+}
+/* suppression */
+{
+  const w=mk('a-sup',TW,300);
+  const A=cl(T0);A.n.l4.k=[120];
+  const B=cl(A);B.n.l4.k=[120,150];B.n.l5.k=[156,179];
+  const C=cl(B);C.n.b.k=[120,156,180];
+  function d130(){
+    return walk(T0,'Supprimer la clé <b>130</b>. On cherche la clé à supprimer.',[
+      {n:'r',m:'<span class="rd">Racine</span> : 130 ≥ 100 → à droite.'},
+      {n:'b',e:'b',m:'<span class="rd">Nœud [120 150 180]</span> : 120 ≤ 130 &lt; 150.'},
+      {n:'l4',e:'l4',k:{l130:'del'},m:'<span class="rd">Feuille [120 130]</span> : on supprime 130.'},
+      {T:A,n:'l4',io:0,miss:1,m:'La feuille [120] est <b class="wr">trop vide</b> : moins de 2 pointeurs vers des enregistrements (min ⌈f/2⌉ = 2).'},
+      {T:A,n:'l5',miss:0,k:{l150:'new'},m:'<span class="rd">On lit le frère</span> (1 E/S) : [150 156 179] a <b>plus que suffisamment</b> de clés, on lui <b>en vole une</b> !'},
+      {T:B,io:2,k:{l150:'new'},m:'<span class="wr">150 passe à gauche</span> : [120 150] et [156 179]. <span class="wr">On réécrit les 2 feuilles</span> (2 E/S).'},
+      {T:C,n:'b',io:1,k:{i156:'new'},from:{i156:[620,100]},m:'Il faut <b>corriger la clé</b> dans le plus petit ancêtre commun : 150 devient <b>156</b>. <span class="wr">On réécrit le parent</span> (1 E/S).'}]);
+  }
+  function d179(){
+    const D=cl(C);D.n.l5.k=[156];
+    const E=cl(D);E.n.l5.k=[156,180,200];delete E.n.l6;E.n.b.c=['l3','l4','l5'];
+    const F=cl(E);F.n.b.k=[120,156];
+    return walk(C,'Supprimer la clé <b>179</b> (dans l\'arbre après la suppression de 130).',[
+      {n:'r',m:'<span class="rd">Racine</span> : 179 ≥ 100 → à droite.'},
+      {n:'b',e:'b',m:'<span class="rd">Nœud [120 156 180]</span> : 156 ≤ 179 &lt; 180.'},
+      {n:'l5',e:'l5',k:{l179:'del'},m:'<span class="rd">Feuille [156 179]</span> : on supprime 179.'},
+      {T:D,n:'l5',io:2,miss:1,m:'[156] est <b class="wr">trop vide</b>. <span class="rd">On lit les 2 frères</span> (2 E/S) : [120 150] et [180 200] ont juste le minimum, <b>impossible de voler</b>.'},
+      {T:E,io:1,k:{l180:'new',l200:'new'},m:'On <b>fusionne</b> (coalesce) avec le frère : [156 180 200]. <span class="wr">On écrit la feuille fusionnée</span> (1 E/S) ; l\'autre feuille disparaît.'},
+      {T:F,n:'b',io:1,m:'N\'oublie pas de <b>supprimer la clé 180 du parent</b> : il devient [120 156]. <span class="wr">On réécrit le parent</span> (1 E/S).'},
+      {T:F,io:0,io2:null,m:'Terminé. La fusion peut se propager jusqu\'à la racine ; si la racine devient vide, l\'arbre rétrécit d\'un niveau.'}]);
+  }
+  w.onq=q=>w.load(q=='130'?d130():d179());w.onq('130');
+}
+
+/* niveaux f = 200 */
+{
+  const L=[['Racine',1],['Niveau 2',200],['Niveau 3',40000],['Niveau 4',8000000],['Tuples',1600000000]];
+  document.getElementById('lv').innerHTML=L.map(([n,v])=>'<div class="r"><span>'+n+'</span><div class="t" style="width:'+Math.max(1.5,Math.log10(v)/Math.log10(1.6e9)*100)+'%"></div><b>'+v.toLocaleString('fr-CA')+'</b></div>').join('')+'<p class="mute" style="font-size:13px;margin:0">Barres en échelle logarithmique. Niveaux 1 à 4 : nombre de nœuds.</p>';
+}
+
+/* garder table triée */
+{
+  const w=mk('a-trie',760,330),S=[],ORD=[0,5,3,2,4,1];
+  S.push({els:spEls({order:ORD,y:200,iy:110,iname:'ID.ind'}),msg:'Rappel : un index clairsemé (ID.ind) sur des pages <b>pas physiquement dans l\'ordre</b>. On les lit dans l\'ordre en suivant l\'index.',io:null});
+  const top=E=>{E.tb=box(300,20,106,36,'');E.tb.from=[300,-40];E.t100=chip(305,25,46,26,'100','');E.t901=chip(353,25,46,26,'901','');E.t100.from=[305,-35];E.t901.from=[353,-35];
+    E.g0=ln(328,51,210,109,'');E.g1=ln(376,51,520,109,'');E.tl=tx(430,28,'Racine','b');return E};
+  S.push({els:top(spEls({order:ORD,y:200,iy:110,iname:'ID.ind'})),msg:'On ajoute un niveau au-dessus : [100, 901]. On obtient un <b>arbre</b> : c\'est un <b>fichier d\'arbre B+</b>.',io:null});
+  const E3=top(spEls({order:ORD,y:200,iy:110,iname:'ID.ind',pgAll:'leaf'}));E3.fr=box(6,188,748,108,'frame');E3.ft=tx(560,302,'Feuilles = tuples','g');delete E3.dl;
+  S.push({els:E3,msg:'Supposons que les <b>feuilles contiennent les tuples</b>. Toute la table est l\'arbre B+ : elle reste triée sans décalage ni débordement.',io:null});
+  w.load(S);
+}
+}
+</script>
+</body>
+</html>

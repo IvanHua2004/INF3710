@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>INF3710 Séances 9 et 10 – Transactions</title>
+<meta name="claude:search" content="Notes animées des séances 9 et 10 de bases de données sur les transactions : problèmes de concurrence, propriétés ACID, niveaux d'isolation et leurs anomalies, historiques d'exécution, équivalence de conflit, graphe de sérialisation, verrouillage en deux phases, interblocages, et récupération par journalisation avec annulation et réexécution. Chaque exemple des diapos est une animation pas à pas.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#e6e9ee);--mute:light-dark(#5a6070,#9aa2b1);--line:light-dark(#cfd4dc,#2f3642);--card:light-dark(#f5f6f8,#171b22);--rd:light-dark(#0b4f8a,#5aa6ea);--wr:light-dark(#c1121f,#ff5a5f);--rdt:light-dark(#e3eef8,#132a40);--wrt:light-dark(#fbe5e6,#3a1519);--hit:#ffe27a;--ok:light-dark(#1d7a3a,#5cc77d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Literata,Georgia,serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+main{max-width:980px;margin:0 auto;padding:0 18px 90px}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:40px 0 12px}
+h2{font-size:27px;line-height:1.15;margin:60px 0 8px;padding-top:18px;border-top:2px solid var(--ink)}
+h3{font-size:19px;margin:26px 0 6px}
+p,li{max-width:70ch}.mute{color:var(--mute)}
+code{font-family:ui-monospace,Menlo,monospace;font-size:.86em;background:var(--card);padding:1px 5px;border-radius:4px}
+pre{font-family:ui-monospace,Menlo,monospace;font-size:14px;line-height:1.5;background:var(--card);padding:12px 14px;border-radius:8px;overflow-x:auto}
+.rd{color:var(--rd);font-weight:600}.wr{color:var(--wr);font-weight:600}.ok{color:var(--ok);font-weight:600}
+html{scroll-padding-top:16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.lead{font-size:20px;max-width:62ch}
+.rule{background:var(--card);border-left:4px solid var(--wr);padding:14px 18px;margin:18px 0;border-radius:0 8px 8px 0}
+.part{font-size:15px;color:var(--wr);font-weight:700;margin:56px 0 -40px}
+.toc{display:grid;gap:4px;margin:14px 0 0;padding:0;list-style:none;font-size:15px}.toc a{color:var(--rd)}
+.toc b{display:block;margin-top:8px;font-size:16px}
+</style>
+</head>
+<body>
+<main>
+<h1>INF3710 · Séances 9 et 10<br>Transactions</h1>
+<p class="lead">Une <b>transaction</b> est un groupe d'opérations qui se comporte comme <b>une seule unité</b> : tout réussit, ou rien. On voit pourquoi on en a besoin (concurrence, pannes), ce que le SGBD garantit (ACID), puis comment il le fait (sérialisabilité, verrous, journal).</p>
+<div class="rule">Dans les animations : <span class="rd">bleu = lecture / verrou</span>, <span class="wr">rouge = écriture ou problème</span>, <mark style="background:var(--hit)">jaune = résultat</mark>. Utilise <b>Suivant</b> ou <b>Lecture auto</b>.</div>
+<ul class="toc">
+<li><b>Séance 9 — Perspective de l'utilisateur</b></li>
+<li><a href="#motiv">Motivation</a> · <a href="#pb">Problèmes de concurrence</a> · <a href="#sql">Transactions en SQL</a> · <a href="#acid">ACID</a> · <a href="#niv">Niveaux d'isolation</a></li>
+<li><b>Séance 10 — Perspective du système</b></li>
+<li><a href="#hist">Historiques d'exécution</a> · <a href="#conf">Équivalence de conflit</a> · <a href="#graphe">Graphe de sérialisation</a> · <a href="#verrou">Verrouillage et 2PL</a> · <a href="#recup">Récupération et journal</a> · <a href="#resume">Résumé</a></li>
+</ul>
+<style>
+.anim{border:1.5px solid var(--line);border-radius:12px;padding:14px;margin:16px 0 24px}
+.anim h4{margin:0 0 10px;font-size:16px}
+.qs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border-radius:8px;border:1.5px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:3px solid var(--rd);outline-offset:2px}
+button:disabled{opacity:.35;cursor:default}
+button.on{background:var(--ink);color:var(--bg)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.io{margin-left:auto;font-size:15px;border:1.5px solid var(--wr);color:var(--wr);border-radius:8px;padding:6px 12px;white-space:nowrap}
+.io b{font-size:20px}
+.pos{font-size:13px;color:var(--mute)}
+.msg{min-height:56px;margin:10px 0 0;padding:10px 12px;background:var(--card);border-radius:8px;max-width:none}
+.stage{position:relative;width:100%;overflow:hidden}
+.sc{position:absolute;left:0;top:0;transform-origin:0 0}
+.el{position:absolute;left:0;top:0;transition:transform .75s cubic-bezier(.45,0,.2,1),width .75s cubic-bezier(.45,0,.2,1),height .75s cubic-bezier(.45,0,.2,1),opacity .5s,background-color .35s,border-color .35s,color .35s,box-shadow .35s}
+.box{border:1.5px solid var(--ink);border-radius:8px;background:var(--bg);z-index:1}
+.box.read{border-color:var(--rd);background:var(--rdt);box-shadow:0 0 0 2px var(--rd)}
+.box.write{border-color:var(--wr);background:var(--wrt);box-shadow:0 0 0 2px var(--wr)}
+.box.area{border:1.5px dashed var(--line);background:transparent;z-index:0}
+.box.mem{border:1.5px dashed var(--wr);background:transparent;z-index:0}
+.box.disk{border:1.5px dashed var(--rd);background:transparent;z-index:0;border-radius:14px}
+.box.op{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-size:13px;line-height:1.2;border-radius:22px;padding:2px 8px}
+.box.op b{display:block;font-size:14px}
+.box.tmp{border:1.5px dashed var(--wr);background:transparent;z-index:0}
+.box.cell{border:1px solid var(--ink);border-radius:0;background:transparent;z-index:0}
+.box.fill{background:var(--ink)}
+.box.part{border-color:var(--ok)}
+.box.frame{border-radius:4px}
+.chip{display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:5px;background:var(--bg);font-size:14px;z-index:2;white-space:nowrap;overflow:hidden;padding:0 6px}
+.chip.hit{background:var(--hit);color:#10131a;font-weight:700;border-color:#c9a300}
+.chip.new{border:2px solid var(--wr);font-weight:700}
+.chip.del{color:var(--wr);text-decoration:line-through;text-decoration-thickness:2px;border-color:var(--wr)}
+.chip.rd{border:2px solid var(--rd);background:var(--rdt)}
+.chip.ptr{border:0;background:transparent;color:var(--rd);font-size:22px;padding:0}
+.chip.dim{color:var(--mute);border-style:dashed;background:transparent}
+.chip .cur{color:var(--wr);font-weight:700}
+.tx{font-size:13px;color:var(--mute);white-space:nowrap;z-index:3}
+.tx.b{color:var(--ink);font-weight:600;font-size:14px}
+.tx.r{color:var(--wr);font-weight:700}
+.tx.g{color:var(--ok);font-weight:700}
+.tx.bl{color:var(--rd);font-weight:700}
+.ln{height:0;border-top:1.5px solid currentColor;color:var(--mute);transform-origin:0 0;z-index:0}
+.ln::after{content:"";position:absolute;right:-1px;top:-5.5px;border-left:9px solid currentColor;border-top:4.5px solid transparent;border-bottom:4.5px solid transparent}
+.ln.on{color:var(--ok);border-top-width:3px}.ln.on::after{top:-7px}
+.ln.no::after{display:none}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:14px;margin:12px 0}
+.card{background:var(--card);border-radius:10px;padding:14px 16px;font-size:16px}
+.card h3{margin:0 0 6px;font-size:17px}
+.card ul{margin:0;padding-left:18px}
+.form{display:block;text-align:center;font-size:19px;margin:12px 0;padding:10px;background:var(--card);border-radius:8px}
+details{background:var(--card);border-radius:8px;padding:10px 14px;margin:10px 0}
+summary{cursor:pointer;font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:10px 0}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}
+</style>
+<style>
+.box.vl{border:0;background:var(--wr);border-radius:0}
+.box.node{border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:17px}
+.box.node.t4,.box.node.read{border-color:var(--rd);background:var(--rdt)}
+.box.crash{border:0;background:transparent;color:var(--wr);font-weight:700;font-size:18px;display:flex;align-items:center}
+.box.grp{border:2px solid var(--ok);border-top:0;border-radius:0 0 10px 10px;background:transparent;z-index:0}
+.box.grp.red{border-color:var(--wr)}
+.chip.lk{color:var(--rd);border-style:dashed}
+.chip.bad{background:var(--wrt);border:2px solid var(--wr);color:var(--wr);font-weight:700}
+.chip.ok{border:2px solid var(--ok);color:var(--ok);font-weight:700}
+.chip.t1{color:var(--wr);font-weight:700}.chip.t2{color:var(--rd);font-weight:700}
+.chip.code{justify-content:flex-start;font-family:ui-monospace,Menlo,monospace;font-size:13px;border-color:transparent;background:transparent}
+.chip.code.rd{background:var(--rdt);border:2px solid var(--rd)}
+.chip.dim{color:var(--mute);border-style:dashed;background:transparent}
+.ln.r{color:var(--wr);border-top-width:2.5px}
+.ln.b{color:var(--rd);border-top-width:2.5px}
+.ln.g{color:var(--ok);border-top-width:2.5px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:10px 0}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}
+th{font-size:14px}
+td.n{color:var(--ok);font-weight:600}td.y{color:var(--wr);font-weight:600}
+.scroll{overflow-x:auto}
+</style>
+
+<p class="part">SÉANCE 9 · PERSPECTIVE DE L'UTILISATEUR</p>
+<h2 id="motiv">Motivation pour les transactions</h2>
+<p>Une requête peut contenir plusieurs instructions, et <b>chacune peut réussir ou échouer indépendamment</b>.</p>
+<div class="two">
+<div class="card"><h3>Sans transaction</h3><pre style="margin:0">CREATE TEMPORARY TABLE ... ;
+INSERT ... ;
+UPDATE Client
+  SET GoldMember = TRUE
+  WHERE CID IN (SELECT ...);
+DELETE ... ;</pre><p style="font-size:15px;margin:8px 0 0">Si l'INSERT réussit (10 lignes) mais que l'UPDATE échoue, les 10 lignes <span class="wr">restent dans la base</span>.</p></div>
+<div class="card"><h3>Avec transaction</h3><pre style="margin:0">BEGIN TRANSACTION;
+  ... les 4 instructions ...
+COMMIT;   -- ou ABORT</pre><p style="font-size:15px;margin:8px 0 0">Les 4 instructions forment <b>une unité</b> : elles réussissent ou échouent <b>ensemble</b>. Si l'UPDATE échoue, c'est comme si rien n'avait été exécuté.</p></div>
+</div>
+<p>Les transactions règlent trois problèmes :</p>
+<ol><li><b>Atomicité :</b> toutes les opérations réussissent ou échouent ensemble.</li><li><b>Durabilité :</b> résister aux pannes du système.</li><li><b>Isolation :</b> gérer l'accès concurrent aux données.</li></ol>
+<p>Exemple : une app de commerce en ligne où des clients, des serveurs web, les expéditions et des analystes envoient en même temps des <code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code> et <code>DELETE</code> aux mêmes SGBD.</p>
+
+<h3>Terminologie</h3>
+<ul><li>Les requêtes en <b>lecture seule</b> sont faciles à exécuter en parallèle. Le problème vient des écritures.</li><li>La base est un ensemble d'<b>éléments</b> (attribut, bloc, tuple…), notés x, y, z.</li><li>Une transaction T<sub>i</sub> est une suite d'opérations, comme si elle était seule : <b>r<sub>i</sub>(x)</b> = T<sub>i</sub> lit x, <b>w<sub>i</sub>(x)</b> = T<sub>i</sub> écrit x. Exemple : T<sub>i</sub> : r<sub>i</sub>(x), w<sub>i</sub>(x), r<sub>i</sub>(y), w<sub>i</sub>(z).</li><li>Le problème : <b>deux transactions qui lisent ou écrivent le même élément en même temps</b>.</li></ul>
+
+<h2 id="pb">Exemples de problèmes de concurrence</h2>
+<h3>Exemple 1 : deux mises à jour du même prix</h3>
+<p>Q1 : <code>prix = prix + 5</code> et Q2 : <code>prix = prix + 10</code> sur la commande o1 (prix 20 $). On s'attend à <b>35 $</b>. L'ordre des lectures et écritures change le résultat :</p>
+<div class="anim" id="a-pb1"><h4>Trois entrelacements possibles</h4>
+<div class="qs"><button data-q="1" class="on">Possibilité 1</button><button data-q="2">Possibilité 2</button><button data-q="3">Possibilité 3</button></div>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<h3>Exemple 2 : un prix et un nom sur le même tuple</h3>
+<p>Q1 : <code>prix = prix + 5</code> et Q2' : <code>nom = WatchA</code> sur o1. On s'attend à <b>WatchA, 25 $</b>. Chaque requête lit et réécrit <b>tout le tuple</b>.</p>
+<div class="anim" id="a-pb2"><h4>Trois entrelacements possibles</h4>
+<div class="qs"><button data-q="1" class="on">Possibilité 1</button><button data-q="2">Possibilité 2</button><button data-q="3">Possibilité 3</button></div>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<div class="two">
+<div class="card"><h3>Exemple 3 : entre deux tables</h3><p style="margin:0;font-size:16px">Q1 met Alice en <b>Gold</b> si elle a une commande de plus de 20 $. En même temps, Q2 fait <code>prix = prix * 0.9</code> sur les commandes. La mise à jour de Client <b>dépend</b> de Commande, qui change au même moment.</p></div>
+<div class="card"><h3>Exemple 4 : toute la base</h3><p style="margin:0;font-size:16px">Q1 copie les commandes de 2021 dans <code>Commandes_2021</code>, puis les supprime de <code>Commandes</code>. En même temps, Q2 compte les lignes des deux tables. Selon le moment, Q2 peut compter des commandes <b>deux fois</b> ou <b>pas du tout</b>.</p></div>
+</div>
+<p>Dans les quatre cas : <b>incohérence possible des données</b>.</p>
+
+<h3>Arguments pour les transactions</h3>
+<ul><li>Les clients veulent la <b>concurrence</b> (plusieurs utilisateurs en même temps, parallélisme), mais aussi l'<b>isolation</b> : exécuter un groupe de requêtes comme si personne d'autre n'était là.</li><li>L'<b>atomicité</b> (tout ou rien) préserve la cohérence. Une garantie partielle, sur une partie des instructions, ne sert à rien.</li><li>Pour la <b>durabilité</b> : que se passe-t-il si le disque, le logiciel ou le serveur tombe en panne au milieu ?</li></ul>
+<div class="anim" id="a-dur"><h4>Alice commande BookA et BookB</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<p>Les transactions règlent ces deux problèmes : elles <b>semblent s'exécuter isolées</b> et sont <b>atomiques</b>. En interne, le SGBD utilise deux mécanismes complètement différents : le <b>verrouillage</b> pour la concurrence et la <b>journalisation</b> pour les pannes.</p>
+
+<h2 id="sql">Transactions en SQL</h2>
+<p>Une transaction commence quand le client envoie une instruction ou un <code>BEGIN TRANSACTION</code>, et se termine par <code>COMMIT</code>. En <b>autocommit</b>, chaque instruction est sa propre transaction.</p>
+<div class="anim" id="a-sql"><h4>Deux clients, une ligne de temps chacun</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+
+<h2 id="acid">Propriétés ACID</h2>
+<div class="two">
+<div class="card"><h3>A · Atomicité</h3><p style="margin:0;font-size:16px">Panne <b>avant</b> le commit : <b>aucune</b> modification n'est gardée. Assurée par la <b>journalisation</b> : au redémarrage, les modifications partielles sont annulées (rollback).</p></div>
+<div class="card"><h3>C · Cohérence</h3><p style="margin:0;font-size:16px">Si chaque transaction, <b>seule</b>, respecte les contraintes d'intégrité, alors elles restent respectées quand les transactions s'exécutent <b>en concurrence</b>. La sérialisabilité garantit la cohérence, <b>seulement si l'application est bien écrite</b>.</p></div>
+<div class="card"><h3>I · Isolation</h3><p style="margin:0;font-size:16px"><b>Sérialisabilité :</b> les transactions peuvent s'entrelacer, mais le résultat final est le même qu'<b>un certain ordre en série</b>. Assurée par le <b>verrouillage</b> ou une vérification au commit. Il existe aussi des garanties plus faibles.</p></div>
+<div class="card"><h3>D · Durabilité</h3><p style="margin:0;font-size:16px">Panne <b>après</b> le commit : <b>toutes</b> les modifications sont gardées. Assurée par la <b>journalisation</b>.</p></div>
+</div>
+<h3>Les exemples, avec la sérialisabilité</h3>
+<ul><li><b>Exemple 1 :</b> seulement T1 ; T2 ou T2 ; T1, et les deux donnent <b>35 $</b>.</li><li><b>Exemple 2 :</b> T1 ; T2 ou T2 ; T1 donnent tous deux <b>WatchA, 25 $</b>.</li><li><b>Exemple 3 :</b> ici l'<b>ordre compte</b>. Si Alice n'a qu'une commande : T1 ; T2, elle devient Gold ; T2 ; T1 (le rabais passe avant), elle reste Silver. Les deux résultats sont acceptables.</li><li><b>Exemple 4 :</b> les comptes voient un état cohérent : T1 ; T2, toutes les commandes 2021 sont comptées une fois dans Commandes_2021 ; T2 ; T1, une fois dans Commandes.</li></ul>
+<h3>Annulation des transactions (ROLLBACK)</h3>
+<p>Annule les effets entre le début de la transaction et la panne. L'application peut aussi le déclencher elle-même :</p>
+<pre>BEGIN TRANSACTION;
+  -- afficher des infos et obtenir l'entrée de l'utilisateur
+  SELECT …;
+  -- exécuter "temporairement" l'action choisie
+  SELECT …; INSERT …; UPDATE …;
+  -- montrer le résultat et demander confirmation
+IF ans = "OK" THEN COMMIT ELSE ROLLBACK</pre>
+<p>Très utile : faire « prévisualiser → confirmer → annuler » directement dans l'application serait très difficile. <span class="wr">Attention :</span> une longue période entre le début et le commit diminue les chances de réussir le commit et peut <b>bloquer</b> une partie de la base pour les autres.</p>
+
+<h2 id="niv">Niveaux d'isolation plus faibles</h2>
+<p>La sérialisabilité donne la meilleure cohérence, mais elle <b>coûte cher</b> en performance. On peut choisir une garantie plus faible pour aller plus vite.</p>
+<style>
+.lad{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 14px;align-items:stretch;margin:14px 0}
+.lad .lv{border:1.5px solid var(--ink);border-radius:8px;padding:8px 12px;text-align:center;font-weight:600}
+.lad .ax{font-size:13px;color:var(--mute);display:flex;align-items:center}
+.lad .bar{grid-row:1/5;width:6px;border-radius:3px}
+</style>
+<div class="lad">
+<div class="bar" style="background:linear-gradient(var(--ok),var(--wr))"></div><div class="lv">Lecture non validée (READ UNCOMMITTED)</div><div class="ax">cohérence plus faible · coût bas · plus de concurrence</div>
+<div class="lv">Lecture validée (READ COMMITTED)</div><div class="ax"></div>
+<div class="lv">Lecture répétable (REPEATABLE READ)</div><div class="ax"></div>
+<div class="lv">Sérialisable (SERIALIZABLE)</div><div class="ax">cohérence plus forte · coût élevé · moins de concurrence</div>
+</div>
+<pre>SET TRANSACTION ISOLATION LEVEL REPEATABLE READ;
+BEGIN TRANSACTION;
+SELECT * FROM Commande;
+…
+COMMIT TRANSACTION</pre>
+<h3>Les niveaux d'isolation sont par transaction</h3>
+<p>Chaque transaction choisit son niveau. Le niveau dit quelle garantie T<sub>j</sub> obtient <b>pour ses lectures</b>. Si T<sub>j</sub> est sérialisable : soit D<sub>&lt;j</sub> l'état laissé par les transactions validées avant elle (pas forcément un état « en série » si les autres ne sont pas sérialisables). Alors T<sub>j</sub> laisse la base dans l'état qu'elle produirait <b>si elle était seule</b> sur D<sub>&lt;j</sub>. Si toutes sont sérialisables, on retrouve la définition habituelle.</p>
+<div class="anim" id="a-per"><h4>Exemple : les transactions de deux clients</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+
+<h3>Les anomalies, niveau par niveau</h3>
+<p>T1 ajoute 5 $ aux commandes o1 (20 $) et o2 (40 $). T2 calcule <code>sum(prix)</code> de o1 et o2. Une exécution sérialisable donne <b>60</b> ou <b>70</b>.</p>
+<div class="anim" id="a-iso"><h4>Ce que T2 peut voir</h4>
+<div class="qs"><button data-q="ru" class="on">Lecture non validée</button><button data-q="rc">Lecture validée</button><button data-q="rr">Lecture répétable</button></div>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<p><b>Note :</b> il n'y a <b>pas de lecture sale dans la même transaction</b>. Une transaction lit toujours ce qu'elle a elle-même écrit (par exemple, après <code>prix = prix + 5</code>, son <code>SELECT prix</code> lit 25), même avant son commit.</p>
+<div class="scroll"><table>
+<thead><tr><th>Niveau d'isolation</th><th>Lectures sales</th><th>Lectures non répétables</th><th>Fantômes</th></tr></thead>
+<tbody>
+<tr><td>Lecture non validée</td><td class="y">Possible</td><td class="y">Possible</td><td class="y">Possible</td></tr>
+<tr><td>Lecture validée</td><td class="n">Impossible</td><td class="y">Possible</td><td class="y">Possible</td></tr>
+<tr><td>Lecture répétable</td><td class="n">Impossible</td><td class="n">Impossible</td><td class="y">Possible</td></tr>
+<tr><td>Sérialisable</td><td class="n">Impossible</td><td class="n">Impossible</td><td class="n">Impossible</td></tr>
+</tbody></table></div>
+<p class="mute" style="font-size:15px">La lecture répétable vient « gratuitement » des protocoles de verrouillage. Sérialisable : aucun scan ne peut voir de fantôme, car T<sub>j</sub> exécutée seule ne peut pas en créer.</p>
+<h3>Exercice : le niveau le plus bas suffisant pour T1</h3>
+<div class="scroll"><table>
+<thead><tr><th>T1</th><th>Raisonnement</th><th>Niveau le plus bas</th></tr></thead>
+<tbody>
+<tr><td><code>INSERT INTO Commande VALUES (o3, 10); COMMIT;</code></td><td>Ne fait aucune lecture : rien à protéger.</td><td><b>Lecture non validée</b></td></tr>
+<tr><td><code>UPDATE Commande SET prix = 25 WHERE oid = o1;</code></td><td>Lit Commande une seule fois. Seul risque : T2 modifie o1 sans valider.</td><td><b>Lecture validée</b></td></tr>
+<tr><td><code>SELECT sum(prix) FROM Commande; COMMIT;</code></td><td>Lit une seule fois. Seul risque : lire des modifications non validées.</td><td><b>Lecture validée</b></td></tr>
+<tr><td><code>SELECT AVG(prix) …; SELECT MAX(prix) …; COMMIT;</code></td><td>Lit les mêmes tuples <b>deux fois</b> : lectures non répétables et fantômes possibles.</td><td><b>Sérialisable</b> (ou lecture répétable si aucune insertion n'est possible)</td></tr>
+</tbody></table></div>
+
+<p class="part">SÉANCE 10 · PERSPECTIVE DU SYSTÈME</p>
+<h2 id="hist">Historiques d'exécution</h2>
+<p>La concurrence vient de l'<b>entrelacement</b> des opérations. Question : un entrelacement donné est-il sérialisable ? Les historiques et l'équivalence de conflit sont la méthode formelle pour répondre.</p>
+<ul><li>Une transaction T<sub>i</sub> est un <b>ordre total</b> (chronologique) de ses opérations : r<sub>i</sub>(x), w<sub>i</sub>(x), c<sub>i</sub> (commit). Exemple : lire x, lire y, x ← x + y, écrire x, commit donne <b>T<sub>i</sub> = r<sub>i</sub>(x), r<sub>i</sub>(y), w<sub>i</sub>(x), c<sub>i</sub></b>.</li><li>Un <b>historique</b> est un entrelacement des opérations de T<sub>1</sub> … T<sub>n</sub> qui <b>garde l'ordre interne</b> de chaque transaction. Un historique <b>en série</b> n'entrelace rien.</li><li>Deux historiques sont <b>équivalents</b> si chaque transaction lit les mêmes valeurs dans les deux, et si l'ordre des écritures sur chaque élément est le même.</li></ul>
+<div class="anim" id="a-hist"><h4>T1 = w1(x), w1(y), c1 et T2 = r2(x), r2(y), c2 · au départ x = 3, y = 1 · T1 écrit x = 4 et y = 5</h4>
+<div class="qs"><button data-q="a" class="on">H<sub>a</sub></button><button data-q="b">H<sub>b</sub> (en série)</button><button data-q="c">H<sub>c</sub></button><button data-q="d">H<sub>d</sub> (en série)</button></div>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<p>H<sub>a</sub> et H<sub>b</sub> sont <b>équivalents</b> (T2 lit x = 4 et y = 5 dans les deux). H<sub>b</sub> et H<sub>c</sub> <b>ne le sont pas</b> : T2 lit y = 5 dans H<sub>b</sub>, mais y = 1 dans H<sub>c</sub>. Un ordre interne inversé (par exemple w1(y) avant w1(x)) n'est <b>pas</b> un historique valide de T1.</p>
+
+<h2 id="conf">Équivalence de conflit</h2>
+<ul><li>Deux opérations sont <b>en conflit</b> si (1) elles viennent de <b>transactions différentes</b>, (2) elles touchent le <b>même objet</b>, et au moins une est une <b>écriture</b>. Deux types : lecture-écriture et écriture-écriture.</li><li>Deux historiques sont <b>équivalents par conflit</b> s'ils ont les mêmes transactions et le <b>même ordre pour chaque paire en conflit</b>.</li><li>Intuition : on peut transformer l'un en l'autre en <b>échangeant</b> des opérations voisines <b>non conflictuelles</b>. Donc chaque lecture voit la même valeur, et l'état final est le même.</li></ul>
+<div class="anim" id="a-swap"><h4>Exemple 1 : H<sub>a</sub> = w1[x] r2[x] w1[y] r2[y] c1 c2 et H<sub>b</sub> = w1[x] w1[y] r2[x] r2[y] c1 c2</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<h3>Exemple 2</h3>
+<p>H<sub>A</sub> = r1[x] r3[x] w4[y] r2[u] w4[z] r1[y] r3[u] r2[z] w2[z] r3[z] r1[z] w3[y]<br>H<sub>B</sub> = r1[x] w4[y] r3[x] r2[u] r1[y] r3[u] r2[z] w2[z] w4[z] r1[z] r3[z] w3[y]</p>
+<p>Étape 1 : mêmes transactions ✓. Étape 2 : les paires en conflit de H<sub>A</sub>. Sur x : aucune (que des lectures). Sur y : w4[y] &lt; r1[y], w4[y] &lt; w3[y], r1[y] &lt; w3[y]. Sur z : w4[z] avant r2[z], w2[z], r3[z], r1[z], et w2[z] avant r3[z], r1[z] (r2[z] et w2[z] ne sont pas en conflit : même transaction).</p>
+<p>Mais dans H<sub>B</sub>, <b>w2[z] vient avant w4[z]</b> : l'ordre de cette paire est inversé, donc <b class="wr">H<sub>A</sub> et H<sub>B</sub> ne sont pas équivalents par conflit</b>.</p>
+
+<h2 id="graphe">Sérialisabilité et graphe de sérialisation</h2>
+<p>Un historique H est <b>sérialisable par conflit</b> s'il existe un historique <b>en série</b> équivalent par conflit à H. Par exemple, H<sub>c</sub> = w1[x] r2[x] r2[y] w1[y] c1 c2 : on compare avec les 2 ordres en série.</p>
+<div class="scroll"><table>
+<thead><tr><th>Paire en conflit</th><th>H<sub>b</sub> (T1 ; T2)</th><th>H<sub>c</sub></th><th>H<sub>d</sub> (T2 ; T1)</th></tr></thead>
+<tbody><tr><td>w1[x], r2[x]</td><td>&lt;</td><td>&lt;</td><td class="y">&gt;</td></tr><tr><td>w1[y], r2[y]</td><td>&lt;</td><td class="y">&gt;</td><td>&gt;</td></tr></tbody></table></div>
+<p>H<sub>c</sub> ne correspond à aucun des deux : <b>non sérialisable</b>. Mais vérifier tous les ordres en série coûte cher. Test plus pratique : le <b>graphe de sérialisation</b> SG<sub>H</sub>(V, E), avec un nœud par transaction validée et une arête <b>T<sub>i</sub> → T<sub>j</sub></b> quand une opération de T<sub>i</sub> est en conflit avec une opération de T<sub>j</sub> et vient <b>avant</b>.</p>
+<div class="rule"><b>Théorème :</b> un historique est sérialisable si et seulement si son graphe de sérialisation est <b>acyclique</b>. L'ordre en série équivalent est alors un <b>tri topologique</b> du graphe.</div>
+<div class="anim" id="a-graph"><h4>Construire le graphe, paire en conflit par paire en conflit</h4>
+<div class="qs"><button data-q="a" class="on">H<sub>a</sub></button><button data-q="c">H<sub>c</sub></button><button data-q="e3">Exemple 3</button></div>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+
+<h2 id="verrou">Contrôle de la concurrence : verrouillage</h2>
+<p>Objectif : garantir le <b>I</b> d'ACID. T1 = r1(x) w1(x) r1(y) w1(y) et T2 = r2(x) w2(x) r2(z) w2(z), avec x = 400 au départ ; T1 retire 100 et T2 retire 50.</p>
+<div class="anim" id="a-good"><h4>Historiques bons et mauvais</h4>
+<div class="qs"><button data-q="a" class="on">H<sub>a</sub> en série</button><button data-q="b">H<sub>b</sub></button><button data-q="c">H<sub>c</sub></button></div>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<p class="mute" style="font-size:14px">Les diapos 274 et 281 écrivent parfois w1(x) w1(x) au lieu de r1(x) w1(x), et C au lieu de z. L'animation suit la définition de T1 et T2 de la diapo 273.</p>
+<p>Deux familles de contrôle : <b>pessimiste</b> (on suppose qu'il y aura des conflits et on les prévient : verrouillage en deux phases, ordonnancement par horodatage) et <b>optimiste</b> (on suppose que les conflits sont rares, on exécute, puis on corrige). On ne voit que le <b>2PL</b>.</p>
+<h3>Règles de verrouillage</h3>
+<ul><li>Pour <b>lire</b> un objet : demander un verrou <b>partagé (S)</b>. Pour le <b>modifier</b> : un verrou <b>exclusif (X)</b>.</li><li>On permet <b>un seul</b> verrou exclusif, ou <b>plusieurs</b> verrous partagés.</li></ul>
+<table style="max-width:460px"><thead><tr><th>Déjà détenu par un autre ↓ · demandé →</th><th>S</th><th>X</th></tr></thead><tbody><tr><td>S</td><td class="n">Oui</td><td class="y">Non</td></tr><tr><td>X</td><td class="y">Non</td><td class="y">Non</td></tr></tbody></table>
+<p><b>2PL (verrouillage en deux phases) :</b> toutes les demandes de verrou viennent <b>avant</b> toutes les libérations. Phase 1 : on obtient les verrous. Phase 2 : on les libère. <b>Le 2PL garantit un historique sérialisable par conflit.</b></p>
+<div class="anim" id="a-lock"><h4>T1 : x + 1 et y + 1 · T2 : x × 2 et y × 2 · au départ x = y = 100 (les deux gardent x = y)</h4>
+<div class="qs"><button data-q="base" class="on">Verrouillage de base</button><button data-q="2pl">2PL</button></div>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<h3>Problèmes restants du 2PL</h3>
+<ul><li><b>Lecture de données non validées :</b> si T2 lit une valeur écrite par T1 et que T1 est annulée, T2 doit l'être aussi. <b>Annulations en cascade</b> possibles si d'autres ont lu ce que T2 a écrit.</li><li>Pire : si T2 valide <b>avant</b> T1 et que le système tombe juste après, l'historique n'est <b>pas récupérable</b>.</li><li><b>Interblocages (deadlocks) :</b> une transaction bloquée qui le restera sans intervention. Il faut alors annuler l'une des transactions.</li></ul>
+<div class="anim" id="a-dead"><h4>Interblocage</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<p><b>2PL strict :</b> on libère les verrous exclusifs <b>seulement au commit ou à l'annulation</b>. Un écrivain bloque donc tous les lecteurs jusqu'à la fin. Utilisé dans beaucoup de SGBD commerciaux (Oracle est une exception notable).</p>
+
+<h2 id="recup">Récupération : atomicité et durabilité</h2>
+<p><b>Modèle d'exécution :</b> pour lire ou écrire X, le bloc qui contient X est d'abord chargé du disque dans le <b>tampon mémoire</b>, puis X est lu ou écrit en mémoire. Un bloc modifié doit <b>finalement</b> être réécrit (vidé) sur le disque.</p>
+<div class="two">
+<div class="card"><h3>Panne après le commit</h3><p style="margin:0;font-size:16px">Les effets de T1 ne sont pas tous sur le disque. Comment <b>réexécuter</b> T1 ? (durabilité)</p></div>
+<div class="card"><h3>Panne au milieu</h3><p style="margin:0;font-size:16px">Des effets partiels de T2 sont sur le disque. Comment <b>annuler</b> T2 ? (atomicité)</p></div>
+</div>
+<h3>Approches naïves</h3>
+<div class="anim" id="a-naive"><h4>T1 transfère 100 $ de A à B (A = 800, B = 400)</h4>
+<div class="qs"><button data-q="force" class="on">Sans forcer</button><button data-q="steal">Avec vol</button></div>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<div class="two">
+<div class="card"><h3>Forcer</h3><p style="margin:0;font-size:16px">Au commit, <b>toutes</b> les écritures doivent être sur le disque. <span class="ok">Garantit la durabilité.</span> <span class="wr">Problème :</span> beaucoup d'écritures aléatoires, mauvais pour la performance.</p></div>
+<div class="card"><h3>Pas de vol</h3><p style="margin:0;font-size:16px">Les écritures ne vont sur le disque <b>qu'au commit</b>. <span class="ok">Garantit l'atomicité.</span> <span class="wr">Problème :</span> garder tous les blocs modifiés demande beaucoup de mémoire.</p></div>
+</div>
+
+<h3>Journalisation</h3>
+<p>Le <b>journal</b> est une suite d'enregistrements, sur un stockage stable (le disque), qui décrit chaque changement. Un changement devient deux écritures, mais celles du journal sont <b>séquentielles</b> (ajoutées à la fin), donc rapides.</p>
+<ul><li><code>&lt;T<sub>i</sub>, start&gt;</code> quand T<sub>i</sub> commence.</li><li><code>&lt;T<sub>i</sub>, X, ancienne valeur, nouvelle valeur&gt;</code> pour chaque modification.</li><li><code>&lt;T<sub>i</sub>, commit&gt;</code> : T<sub>i</sub> est validée quand cet enregistrement est <b>écrit sur le disque</b>.</li></ul>
+<div class="rule"><b>Journalisation avant écriture (WAL) :</b> avant de modifier X sur le disque, son enregistrement de journal doit d'abord être vidé sur le stockage stable. Sans WAL, une panne entre les deux ne laisse aucun moyen d'annuler.</div>
+<div class="anim" id="a-wal"><h4>Journalisation d'annulation/réexécution, avec vol et sans forcer</h4>
+<div class="qs"><button data-q="undo" class="on">Panne avant le commit</button><button data-q="redo">Panne après le commit</button></div>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+
+<h3>Récupération avec le journal</h3>
+<ul><li><b>U</b> = l'ensemble des transactions actives au moment de la panne.</li><li><b>Phase de réexécution</b> (vers l'avant, jusqu'à la fin du journal) : <code>&lt;T, start&gt;</code> ajoute T à U ; <code>&lt;T, commit | abort&gt;</code> retire T de U ; <code>&lt;T, X, old, new&gt;</code> fait write(X, new). On <b>répète l'histoire</b>.</li><li><b>Phase d'annulation</b> (vers l'arrière) : pour chaque <code>&lt;T, X, old, new&gt;</code> avec T dans U, faire write(X, old) et le journaliser. Écrire <code>&lt;T, abort&gt;</code> quand T est entièrement annulée.</li></ul>
+<div class="anim" id="a-rec"><h4>Exemple de journal : panne après le dernier enregistrement</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<p><b>Point de contrôle (checkpoint) :</b> réduit la partie du journal à réexécuter ou annuler après une panne. Il contient la liste des transactions actives. Étapes : (1) écrire <code>begin_checkpoint</code> dans le journal ; (2) écrire les données du point de contrôle sur le stockage stable ; (3) écrire <code>end_checkpoint</code>.</p>
+
+<h2 id="resume">Résumé</h2>
+<div class="two">
+<div class="card"><h3>Contrôle de la concurrence</h3><ul><li>Le 2PL garantit un historique sérialisable par conflit.</li><li>Problème : les interblocages.</li></ul></div>
+<div class="card"><h3>Récupération</h3><ul><li>Fonctionnement normal : WAL, pas de force, vol.</li><li>Après une panne : d'abord réexécuter (vers l'avant), puis annuler (vers l'arrière).</li></ul></div>
+</div>
+</main>
+<script>
+{
+const $=(r,s)=>r.querySelector(s);
+/* ---------- moteur de scène ---------- */
+function Scene(host,W,H){
+  const sc=document.createElement('div');sc.className='sc';host.appendChild(sc);
+  host.style.aspectRatio=W+'/'+H;sc.style.width=W+'px';sc.style.height=H+'px';
+  const fit=()=>{sc.style.transform='scale('+(host.clientWidth/W)+')'};
+  const ro=new ResizeObserver(fit);ro.observe(host);fit();
+  const m=new Map();
+  function tr(e){
+    if(e.t=='ln'){const dx=e.x2-e.x1,dy=e.y2-e.y1;return['translate('+e.x1+'px,'+e.y1+'px) rotate('+(Math.atan2(dy,dx)*180/Math.PI)+'deg)',Math.hypot(dx,dy)]}
+    return['translate('+e.x+'px,'+e.y+'px)',e.w]
+  }
+  return function(els){
+    const seen=new Set();
+    for(const k in els){
+      const e=els[k];seen.add(k);let d=m.get(k),fresh=false;
+      if(d&&d._g){clearTimeout(d._t);d._g=false}
+      if(!d){d=document.createElement('div');sc.appendChild(d);m.set(k,d);fresh=true}
+      d.className='el '+e.t+' '+(e.cls||'');
+      const [t,w]=tr(e);
+      if(e.t!='ln')d.style.height=e.h+'px';
+      if(e.html!=null&&d._h!==e.html){d.innerHTML=e.html;d._h=e.html}
+      if(fresh){d.style.transition='none';d.style.width=w+'px';d.style.transform=e.from?'translate('+e.from[0]+'px,'+e.from[1]+'px)':t;d.style.opacity=0;d.getBoundingClientRect();d.style.transition=''}
+      d.style.width=w+'px';d.style.transform=t;d.style.opacity=e.op==null?1:e.op;
+    }
+    for(const [k,d] of m)if(!seen.has(k)&&!d._g){d._g=true;d.style.opacity=0;d._t=setTimeout(()=>{d.remove();m.delete(k)},600)}
+  }
+}
+const box=(x,y,w,h,cls,html)=>({t:'box',x,y,w,h,cls,html});
+const op=(x,y,w,h,html,cls)=>({t:'box',x,y,w,h,html,cls:'op '+(cls||'')});
+const chip=(x,y,w,h,html,cls,from)=>({t:'chip',x,y,w,h,html:'<span>'+html+'</span>',cls,from});
+const tx=(x,y,html,cls,w)=>({t:'tx',x,y,w:w||220,h:20,html,cls});
+const ln=(x1,y1,x2,y2,cls)=>({t:'ln',x1,y1,x2,y2,cls});
+function mk(id,W,H){
+  const root=document.getElementById(id),scene=Scene($(root,'.stage'),W,H),w={steps:[],i:0,t:null};
+  const play=$(root,'[data-a=play]');
+  function stop(){clearInterval(w.t);w.t=null;play.textContent='Lecture auto'}
+  function show(){const s=w.steps[w.i];scene(s.els);$(root,'.io b').textContent=s.io==null?'–':s.io;$(root,'.msg').innerHTML=s.msg;$(root,'.pos').textContent='Étape '+(w.i+1)+'/'+w.steps.length;$(root,'[data-a=prev]').disabled=w.i==0;$(root,'[data-a=next]').disabled=w.i==w.steps.length-1}
+  w.load=st=>{stop();w.steps=st;w.i=0;show()};
+  root.addEventListener('click',e=>{
+    const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.q){root.querySelectorAll('[data-q]').forEach(x=>x.classList.toggle('on',x==b));w.onq(b.dataset.q);return}
+    const a=b.dataset.a;
+    if(a=='prev'&&w.i>0){stop();w.i--;show()}
+    if(a=='next'&&w.i<w.steps.length-1){stop();w.i++;show()}
+    if(a=='reset'){stop();w.i=0;show()}
+    if(a=='play'){if(w.t){stop();return}if(w.i==w.steps.length-1){w.i=0;show()}play.textContent='Pause';w.t=setInterval(()=>{if(w.i<w.steps.length-1){w.i++;show()}else stop()},1700)}
+  });
+  return w;
+}
+
+
+/* ---------- historique à 1 ou 2 colonnes ---------- */
+function sched(o){
+  const E={},n=o.cols.length,cx=n==1?[170]:[140,350],cw=180,RH=o.rh||28;
+  o.cols.forEach((c,i)=>{E['h'+i]=tx(cx[i]-16,6,c,'b',80)});
+  if(n==2)E.vl=box(245,30,2,o.rows*RH+12,'vl');
+  E.ta=ln(24,36,24,38+o.rows*RH,'');E.tl=tx(4,42+o.rows*RH,'temps','',60);
+  o.ops.slice(0,o.k).forEach((p,i)=>{const y=38+i*RH;E['op'+i]=chip(cx[p.c]-cw/2,y,cw,RH-4,p.t,(i==o.k-1?'new ':'')+(p.cls||''),[cx[p.c]-cw/2,y-14])});
+  const px=470,pw=280;E.pb=box(px-10,30,pw+10,Math.max(80,(o.panel||[]).length*34+50),'area');E.pt=tx(px+4,36,o.ptitle||'','b',260);
+  (o.panel||[]).forEach(([l,v,c],j)=>{E['pv'+l]=chip(px+4,66+j*34,pw-18,28,l+' : <b>'+v+'</b>',c||'')});
+  return E;
+}
+function schedSteps(cols,ptitle,intro,ops,outro,rh){
+  const rows=ops.length;let pan=intro.panel;const S=[];
+  S.push({els:sched({cols,ops,k:0,panel:pan,ptitle,rows,rh}),msg:intro.msg});
+  ops.forEach((p,i)=>{if(p.panel)pan=p.panel;S.push({els:sched({cols,ops,k:i+1,panel:pan,ptitle,rows,rh}),msg:p.msg})});
+  if(outro){if(outro.panel)pan=outro.panel;S.push({els:sched({cols,ops,k:ops.length,panel:pan,ptitle,rows,rh}),msg:outro.msg})}
+  return S;
+}
+
+/* ---------- exemples 1 et 2 ---------- */
+{
+  const w=mk('a-pb1',760,210);
+  const R=(c,v)=>({c,t:'r : (o1, p = $'+v+')',cls:'rd',msg:`Q${c+1} <span class="rd">lit</span> le prix : ${v} $.`});
+  const Wr=(c,v,f)=>({c,t:'w : (o1, p → $'+v+')',cls:'t1',msg:`Q${c+1} <span class="wr">écrit</span> ${v} $ (sa lecture + ${c?10:5}).`,panel:[['o1.prix','$'+v,f?f:''],['attendu','$35','']]});
+  const P={'1':[R(0,20),R(1,20),Wr(0,25),Wr(1,30,'bad')],'2':[R(0,20),Wr(0,25),R(1,25),Wr(1,35,'ok')],'3':[R(0,20),R(1,20),Wr(1,30),Wr(0,25,'bad')]};
+  const end={'1':`Résultat <b class="wr">30 $</b> : Q2 a lu l'ancien prix, l'ajout de Q1 est <b>perdu</b>.`,'2':`Résultat <b class="ok">35 $</b> : Q2 a lu après l'écriture de Q1. C'est comme Q1 puis Q2.`,'3':`Résultat <b class="wr">25 $</b> : cette fois, c'est l'ajout de Q2 qui est perdu.`};
+  w.onq=q=>w.load(schedSteps(['Q1','Q2'],'Commande o1',{msg:`o1 coûte 20 $. Q1 ajoute 5, Q2 ajoute 10.`,panel:[['o1.prix','$20',''],['attendu','$35','']]},P[q],{msg:end[q]}));w.onq('1');
+}
+{
+  const w=mk('a-pb2',760,210);
+  const R=(c,t)=>({c,t:'r : (o1, '+t+')',cls:'rd',msg:`Q${c==0?'1':"2'"} <span class="rd">lit</span> tout le tuple : ${t}.`});
+  const W=(c,t,res,f)=>({c,t:'w : (o1, '+t+')',cls:'t1',msg:`Q${c==0?'1':"2'"} <span class="wr">réécrit</span> le tuple.`,panel:[['o1',res,f||''],['attendu','WatchA, $25','']]});
+  const P={'1':[R(0,'BookA, $20'),R(1,'BookA, $20'),W(0,'p → $25','BookA, $25'),W(1,'nom → WatchA','WatchA, $20','bad')],
+           '2':[R(0,'BookA, $20'),W(0,'p → $25','BookA, $25'),R(1,'BookA, $25'),W(1,'nom → WatchA','WatchA, $25','ok')],
+           '3':[R(0,'BookA, $20'),R(1,'BookA, $20'),W(1,'nom → WatchA','WatchA, $20'),W(0,'p → $25','BookA, $25','bad')]};
+  const end={'1':`Résultat <b class="wr">WatchA, 20 $</b> : Q2' a réécrit le tuple avec l'ancien prix.`,'2':`Résultat <b class="ok">WatchA, 25 $</b> : celui qu'on attendait.`,'3':`Résultat <b class="wr">BookA, 25 $</b> : Q1 a effacé le nouveau nom.`};
+  w.onq=q=>w.load(schedSteps(['Q1',"Q2'"],'Commande o1',{msg:`o1 = (BookA, 20 $). Q1 ajoute 5 au prix, Q2' change le nom.`,panel:[['o1','BookA, $20',''],['attendu','WatchA, $25','']]},P[q],{msg:end[q]}));w.onq('1');
+}
+
+/* ---------- durabilité ---------- */
+{
+  const w=mk('a-dur',760,170);
+  w.load(schedSteps(['Alice'],'Produit (NumStock)',{msg:`Alice commande BookA et BookB : il faut retirer 1 du stock des deux.`,panel:[['BookA','1',''],['BookB','7','']]},[
+    {c:0,t:'w (BookA, 0)',cls:'t1',msg:`<span class="wr">On écrit</span> le nouveau stock de BookA.`,panel:[['BookA','0','new'],['BookB','7','']]},
+    {c:0,t:'⚡ PANNE',cls:'bad',msg:`<b class="wr">Panne</b> avant d'écrire BookB !`},
+    {c:0,t:'w (BookB, 6)',cls:'del',msg:`BookB n'est jamais mis à jour.`,panel:[['BookA','0','bad'],['BookB','7','bad']]}],
+    {msg:`<b class="wr">État incohérent</b> : BookA est retiré, BookB non. Quand le système redémarre, comment revenir à un état cohérent ?`}));
+}
+
+/* ---------- lignes de temps des clients ---------- */
+const C1=[['update',20,0],['select',75,1],['del',130,0],['|',172],['del',190,0],['insert',235,1],['select',290,0],['|',335],['insert',360,0],['del',420,0],['del',470,0],['…',520,0]];
+const C2=[['select',20,0],['select',75,1],['del',130,0],['del',190,0],['|',238],['insert',255,0],['del',300,1],['select',355,0],['|',405],['…',430,0]];
+function tl(o){
+  const E={},Y=[70,230],OX=40;
+  ['Client 1','Client 2'].forEach((c,j)=>{E['cl'+j]=tx(10,Y[j]-44,c,'b',100);E['ax'+j]=ln(OX,Y[j],740,Y[j],'b');E['tt'+j]=tx(690,Y[j]-24,'temps','bl',60)});
+  [C1,C2].forEach((L,j)=>{L.slice(0,o.k[j]).forEach((it,i)=>{const key='c'+j+'_'+i;
+    if(it[0]=='|'){E[key]=box(OX+it[1],Y[j]-24,3,48,'vl');E[key+'t']=tx(OX+it[1]-24,Y[j]+28,'commit','',70);return}
+    const y=it[2]?Y[j]+4:Y[j]-28,dead=(o.dead||[]).includes(key);
+    E[key]=chip(OX+it[1],y,it[0].length*9+16,22,it[0],dead?'del':'',[OX+it[1],y-14])})});
+  if(o.crash)E.crash=box(OX+445,Y[0]-56,120,24,'crash','⚡ panne');
+  (o.groups||[]).forEach(([j,x1,x2,lab,red],i)=>{E['g'+i]=box(OX+x1,Y[j]+40,x2-x1,16,'grp'+(red?' red':''));E['gl'+i]=tx(OX+(x1+x2)/2-14,Y[j]+60,lab,red?'r':'g',140)});
+  return E;
+}
+{
+  const w=mk('a-sql',760,320),S=[];
+  S.push({els:tl({k:[0,0]}),msg:`Chaque client envoie ses instructions dans le temps.`});
+  S.push({els:tl({k:[4,0]}),msg:`Client 1 : update, select, del, puis <b>commit</b>. Ces trois instructions forment une transaction.`});
+  S.push({els:tl({k:[12,0]}),msg:`Client 1 continue : une 2ᵉ transaction (del, insert, select, commit), puis d'autres instructions.`});
+  S.push({els:tl({k:[12,10]}),msg:`Client 2 fait la même chose, <b>en même temps</b>.`});
+  S.push({els:tl({k:[12,10],crash:1,dead:['c0_8','c0_9','c0_10','c0_11']}),msg:`<b class="wr">Panne !</b> Les instructions après le dernier commit du client 1 n'auront <b>aucun effet</b> sur la base, comme si elles n'avaient jamais été exécutées.`});
+  S.push({els:tl({k:[12,10]}),msg:`Question : si les instructions des clients s'exécutent vraiment en parallèle et se chevauchent, quelles garanties un SGBD peut-il offrir ?`});
+  w.load(S);
+}
+{
+  const w=mk('a-per',760,320),S=[],K=[12,10];
+  const G=[[0,0,165,'T1'],[1,0,232,'T2'],[0,175,330,'T3'],[1,245,400,'T4'],[0,350,560,'T5 · sérialisable',1]];
+  S.push({els:tl({k:K}),msg:`Les mêmes clients. Chaque groupe d'instructions jusqu'à un commit est une transaction.`});
+  for(let i=1;i<=5;i++)S.push({els:tl({k:K,groups:G.slice(0,i)}),msg:i<5?`Transaction <b>${G[i-1][3]}</b>.`:`<b>T5</b> est déclarée <b>sérialisable</b>. Les transactions validées avant elle ({T1, T2, T3, T4}) laissent un état D<sub>&lt;5</sub>, pas forcément « en série » si elles ne sont pas sérialisables. Garantie : T5 laisse la base comme si elle était <b>seule</b> sur D<sub>&lt;5</sub>.`});
+  w.load(S);
+}
+
+/* ---------- anomalies d'isolation ---------- */
+{
+  const w=mk('a-iso',760,420);
+  const r=(c,o,v,x)=>({c,t:'r : ('+o+', $'+v+')',cls:'rd '+(x||''),msg:''}),wr=(c,o,v)=>({c,t:'w : ('+o+', $'+v+')',cls:'t1',msg:''}),cm=c=>({c,t:'commit',cls:'ok',msg:''});
+  const set=(op,msg,panel)=>Object.assign(op,{msg,panel});
+  function ru(){return schedSteps(['T1','T2 (non validée)'],'Ce que T2 calcule',{msg:`T2 est en <b>lecture non validée</b> : elle peut lire des données <b>sales</b>, écrites par une transaction pas encore validée.`,panel:[['Somme','—','']]},[
+    set(r(0,'o1',20),`T1 lit o1.`),set(wr(0,'o1',25),`T1 écrit o1 = 25 $, <b>sans valider</b>.`),
+    set(r(1,'o1',25,'bad'),`T2 lit o1 = 25 $ : <b class="wr">lecture sale</b> (T1 n'a pas validé).`),set(r(1,'o2',40),`T2 lit o2 = 40 $.`,[['Somme','25 + 40 = 65','bad']]),set(cm(1),`T2 valide avec la somme 65.`),
+    set(r(0,'o2',40),`T1 lit o2.`),set(wr(0,'o2',45),`T1 écrit o2 = 45 $.`),set(cm(0),`T1 valide.`)],
+    {msg:`T2 a obtenu <b class="wr">65</b>, ni 60 ni 70, et <b>aucune erreur</b> n'est signalée. Acceptable si un résultat approximatif suffit (par exemple, des statistiques comme un prix moyen) : on gagne en performance.`})}
+  function rc(){return schedSteps(['T1','T2 (validée)'],'Ce que T2 calcule',{msg:`T2 est en <b>lecture validée</b> : pas de lecture sale, mais relire le même élément peut donner une autre valeur.`,panel:[['1ʳᵉ somme','—',''],['2ᵉ somme','—','']]},[
+    set(r(0,'o1',20),`T1 lit o1.`),set(wr(0,'o1',25),`T1 écrit o1 = 25 $ sans valider.`),
+    set(r(1,'o1',20),`T2 lit o1 = 20 $ : la dernière valeur <b>validée</b>.`),set(r(1,'o2',40),`T2 lit o2 = 40 $.`,[['1ʳᵉ somme','60','ok'],['2ᵉ somme','—','']]),
+    set(r(0,'o2',40),`T1 lit o2.`),set(wr(0,'o2',45),`T1 écrit o2 = 45 $.`),set(cm(0),`T1 <b>valide</b>.`),
+    set(r(1,'o1',25,'bad'),`T2 relit o1 : maintenant <b class="wr">25 $</b>.`),set(r(1,'o2',45,'bad'),`T2 relit o2 : 45 $.`,[['1ʳᵉ somme','60','ok'],['2ᵉ somme','70','bad']]),set(cm(1),`T2 valide.`)],
+    {msg:`<b>Lecture non répétable</b> : T2 a lu 60 puis 70. Ce comportement est permis, mais ce n'est pas sérialisable (une exécution sérialisable donnerait 60 ou 70 <b>deux fois</b>).`})}
+  function rr(){return schedSteps(['T1','T2 (répétable)'],'Ce que T2 calcule',{msg:`T2 est en <b>lecture répétable</b>. T1 met o1 à jour et <b>insère</b> une nouvelle commande o3 (10 $). Au départ, seules o1 et o2 existent.`,panel:[['1ʳᵉ somme','—',''],['2ᵉ somme','—','']]},[
+    set(r(0,'o1',20),`T1 lit o1.`),set(wr(0,'o1',25),`T1 écrit o1 = 25 $.`),
+    set(r(1,'o1',20),`T2 lit o1.`),set(r(1,'o2',40),`T2 lit o2.`,[['1ʳᵉ somme','60','ok'],['2ᵉ somme','—','']]),
+    set(wr(0,'o3',10),`T1 <b>insère</b> o3 = 10 $.`),set(cm(0),`T1 valide.`),
+    set(r(1,'o1',20),`T2 relit o1 : même valeur (lecture répétable).`),set(r(1,'o2',40),`T2 relit o2 : même valeur.`),set(r(1,'o3',10,'bad'),`Mais T2 voit maintenant <b class="wr">o3</b>, qui n'existait pas : une <b>lecture fantôme</b>.`,[['1ʳᵉ somme','60','ok'],['2ᵉ somme','70','bad']]),set(cm(1),`T2 valide.`)],
+    {msg:`<b>Fantôme</b> : T2 a lu 60 puis 70. Toujours pas sérialisable : une exécution sérialisable donnerait 60 ou 75 <b>deux fois</b>.`})}
+  w.onq=q=>w.load(q=='ru'?ru():q=='rc'?rc():rr());w.onq('ru');
+}
+
+/* ---------- historiques Ha..Hd ---------- */
+{
+  const w=mk('a-hist',760,260);
+  const W1=(e,v)=>({c:0,t:'w1('+e+') · écrit '+v,cls:'t1'}),R2=(e,v,b)=>({c:1,t:'r2('+e+') · lit '+v,cls:b?'bad':'rd'}),C=c=>({c,t:'c'+(c+1),cls:'ok'});
+  const H={a:[W1('x',4),R2('x',4),W1('y',5),R2('y',5),C(0),C(1)],b:[W1('x',4),W1('y',5),C(0),R2('x',4),R2('y',5),C(1)],c:[W1('x',4),R2('x',4),R2('y',1,1),W1('y',5),C(0),C(1)],d:[R2('x',3,1),R2('y',1,1),C(1),W1('x',4),W1('y',5),C(0)]};
+  const name={a:'H<sub>a</sub>',b:'H<sub>b</sub>',c:'H<sub>c</sub>',d:'H<sub>d</sub>'};
+  const end={a:`Dans H<sub>a</sub>, T2 lit x = 4 et y = 5 : toutes les mises à jour de T1. Même lecture que H<sub>b</sub> : <b class="ok">équivalents</b>.`,b:`H<sub>b</sub> est <b>en série</b> (T1 puis T2). T2 lit x = 4 et y = 5.`,c:`Dans H<sub>c</sub>, T2 lit x = 4 mais <b class="wr">y = 1</b> : un y différent de H<sub>b</sub>. H<sub>b</sub> et H<sub>c</sub> ne sont <b>pas équivalents</b>.`,d:`H<sub>d</sub> est <b>en série</b> (T2 puis T1). T2 lit les anciennes valeurs x = 3 et y = 1.`};
+  w.onq=q=>{let x=3,y=1;const ops=H[q].map(p=>{if(p.t.startsWith('w1(x'))x=4;if(p.t.startsWith('w1(y'))y=5;return Object.assign({},p,{msg:p.t.startsWith('c')?'Commit.':p.t.startsWith('w')?`T1 <span class="wr">écrit</span>.`:`T2 <span class="rd">lit</span>.`,panel:[['x',x,''],['y',y,'']]})});
+    w.load(schedSteps(['T1','T2'],'Valeurs dans la base',{msg:`Historique ${name[q]}. Au départ, x = 3 et y = 1.`,panel:[['x',3,''],['y',1,'']]},ops,{msg:end[q]}))};
+  w.onq('a');
+}
+
+/* ---------- échange d'opérations non conflictuelles ---------- */
+{
+  const w=mk('a-swap',760,200),S=[];
+  const ops={a:['w1[x]',1],b:['r2[x]',2],c:['w1[y]',1],d:['r2[y]',2],e:['c1',1],f:['c2',2]};
+  function els(order,hl,lab,ok){const E={};E.l=tx(20,30,lab,'b',120);
+    order.forEach((k,i)=>{E[k]=chip(150+i*96,24,86,32,ops[k][0],(hl||[]).includes(k)?'rd':'t'+ops[k][1])});
+    E.l2=tx(20,110,'H<sub>b</sub>','b',120);['a','c','b','d','e','f'].forEach((k,i)=>{E['B'+k]=chip(150+i*96,104,86,32,ops[k][0],ok?'hit':'t'+ops[k][1])});return E}
+  S.push({els:els(['a','b','c','d','e','f'],[],'H<sub>a</sub>'),msg:`Paires en conflit : (w1[x], r2[x]) et (w1[y], r2[y]). Dans les deux historiques, l'opération de T1 vient <b>avant</b> : même ordre, donc <b class="ok">équivalents par conflit</b>.`});
+  S.push({els:els(['a','b','c','d','e','f'],['b','c'],'H<sub>a</sub>'),msg:`r2[x] et w1[y] sont voisines et <b>pas en conflit</b> (objets différents) : on peut les échanger.`});
+  S.push({els:els(['a','c','b','d','e','f'],['b','c'],"H'<sub>a</sub>"),msg:`Après l'échange : H'<sub>a</sub> = w1[x] w1[y] r2[x] r2[y] c1 c2.`});
+  S.push({els:els(['a','c','b','d','e','f'],[],"H'<sub>a</sub>",1),msg:`H'<sub>a</sub> est exactement H<sub>b</sub>. Chaque lecture voit la même valeur, donc l'état final est le même.`});
+  w.load(S);
+}
+
+/* ---------- graphe de sérialisation ---------- */
+function graph(P,edges,extra){
+  const E={},R=26;
+  for(const k in P){E['n'+k]=box(P[k][0]-R,P[k][1]-R,2*R,2*R,'node '+(P[k][2]||''),'T<sub>'+k+'</sub>')}
+  edges.forEach(([a,b,c])=>{const [ax,ay]=P[a],[bx,by]=P[b],dx=bx-ax,dy=by-ay,L=Math.hypot(dx,dy),ux=dx/L,uy=dy/L;
+    const rev=edges.some(e=>e[0]==b&&e[1]==a),o=rev?8:0,px=-uy*o,py=ux*o;
+    E['e'+a+b]=ln(ax+ux*R+px,ay+uy*R+py,bx-ux*(R+2)+px,by-uy*(R+2)+py,c||'')});
+  return Object.assign(E,extra||{});
+}
+{
+  const w=mk('a-graph',760,330);
+  const P2={1:[230,170],2:[530,170]};
+  const hist=s=>({h:tx(20,14,s,'b',720)});
+  function ha(){const h='H<sub>a</sub> = w1[x] r2[x] w1[y] r2[y] c1 c2';return[
+    {els:graph(P2,[],hist(h)),msg:`Un nœud par transaction validée.`},
+    {els:graph(P2,[[1,2,'g']],hist(h)),msg:`w1[x] &lt; r2[x] : arête <b>T1 → T2</b>.`},
+    {els:graph(P2,[[1,2,'g']],hist(h)),msg:`w1[y] &lt; r2[y] : encore T1 → T2.`},
+    {els:graph(P2,[[1,2,'g']],Object.assign(hist(h),{r:tx(300,280,'Pas de cycle → sérialisable','g',300)})),msg:`<b class="ok">Pas de cycle : sérialisable</b>, équivalent à T1 ; T2.`}]}
+  function hc(){const h='H<sub>c</sub> = w1[x] r2[x] r2[y] w1[y] c1 c2';return[
+    {els:graph(P2,[],hist(h)),msg:`Un nœud par transaction validée.`},
+    {els:graph(P2,[[1,2,'g']],hist(h)),msg:`w1[x] &lt; r2[x] : arête <b>T1 → T2</b>.`},
+    {els:graph(P2,[[1,2,'r'],[2,1,'r']],Object.assign(hist(h),{r:tx(310,280,'Cycle → non sérialisable','r',300)})),msg:`r2[y] &lt; w1[y] : arête <b>T2 → T1</b>. Il y a un <b class="wr">cycle</b> : <b>non sérialisable</b>.`}]}
+  function e3(){const h='r1[x] r3[x] w4[y] r2[u] w4[z] r1[y] r3[u] r2[z] w2[z] r3[z] r1[z] w3[y]';
+    const P={1:[200,90],2:[520,90],3:[200,240],4:[520,240,'t4']};
+    const steps=[['Sur x : que des lectures, aucun conflit.',null],['w4[y] &lt; r1[y] : <b>T4 → T1</b>.',[4,1]],['w4[y] &lt; w3[y] : <b>T4 → T3</b>.',[4,3]],['r1[y] &lt; w3[y] : <b>T1 → T3</b>.',[1,3]],['w4[z] &lt; r2[z] et w4[z] &lt; w2[z] : <b>T4 → T2</b>. (w4[z] &lt; r3[z] et w4[z] &lt; r1[z] donnent des arêtes déjà là.)',[4,2]],['w2[z] &lt; r3[z] : <b>T2 → T3</b>.',[2,3]],['w2[z] &lt; r1[z] : <b>T2 → T1</b>.',[2,1]]];
+    const S=[],ed=[];S.push({els:graph(P,[],hist(h)),msg:`Exemple 3 : 4 transactions. On cherche toutes les paires en conflit, élément par élément.`});
+    steps.forEach(([m,e])=>{if(e)ed.push([e[0],e[1],'g']);S.push({els:graph(P,ed,hist(h)),msg:m})});
+    S.push({els:graph(P,ed,hist(h)),msg:`<b class="ok">Aucun cycle</b> : l'historique est sérialisable.`});
+    const T={4:[110,190],2:[290,250],1:[470,190],3:[650,250]};
+    S.push({els:graph(T,ed.map(e=>[e[0],e[1],'']),Object.assign(hist(h),{r:tx(20,298,'≡ w4[y] w4[z] r2[u] r2[z] w2[z] r1[x] r1[y] r1[z] r3[x] r3[u] r3[z] w3[y]','b',740)})),msg:`<b>Tri topologique</b> : T4 → T2 → T1 → T3. L'historique est équivalent par conflit à cet ordre en série (on ignore les commits).`});
+    return S}
+  w.onq=q=>w.load(q=='a'?ha():q=='c'?hc():e3());w.onq('a');
+}
+
+/* ---------- historiques bons et mauvais ---------- */
+{
+  const w=mk('a-good',760,330);
+  const T1=['r1(x)','w1(x)','r1(y)','w1(y)'],T2=['r2(x)','w2(x)','r2(z)','w2(z)'];
+  function build(order,q){let x=400,v1,v2;const ops=order.map(([c,i])=>{const t=(c?T2:T1)[i];let msg='',cls=c?'t2':'t1',lab=t;
+      if(t=='r1(x)'){v1=x;lab+=' · lit '+x}if(t=='r2(x)'){v2=x;lab+=' · lit '+x}
+      if(t=='w1(x)'){x=v1-100;lab+=' · écrit '+x}if(t=='w2(x)'){x=v2-50;lab+=' · écrit '+x}
+      msg=t[0]=='r'?`T${c+1} <span class="rd">lit</span> ${t.slice(3,4)}.`:`T${c+1} <span class="wr">écrit</span> ${t.slice(3,4)}.`;
+      return{c,t:lab,cls:t[0]=='r'?'rd':cls,msg,panel:[['x',x,t.includes('(x)')&&t[0]=='w'?'new':''],['attendu','250','']]}});
+    const fin=ops[ops.length-1].panel[0][1];
+    const end={a:`En série : x = <b class="ok">250</b>. Bon !`,b:`x = <b class="wr">350</b> : T2 a lu x avant l'écriture de T1, donc le retrait de T1 est <b>perdu</b>. Graphe : T1 → T2 (r1 avant w2) et T2 → T1 (r2 avant w1) : un <b>cycle</b>, non sérialisable. Mauvais !`,c:`x = <b class="ok">250</b>. Les opérations sont entrelacées, mais T2 lit x <b>après</b> l'écriture de T1 : graphe T1 → T2 seulement, donc <b>sérialisable</b>. Bon !`};
+    return schedSteps(['T1','T2'],'Valeur de x',{msg:`Au départ x = 400. T1 retire 100, T2 retire 50.`,panel:[['x','400',''],['attendu','250','']]},ops,{msg:end[q],panel:[['x',fin,fin==250?'ok':'bad'],['attendu','250','']]})}
+  const O={a:[[0,0],[0,1],[0,2],[0,3],[1,0],[1,1],[1,2],[1,3]],b:[[0,0],[1,0],[0,1],[1,1],[0,2],[1,2],[0,3],[1,3]],c:[[0,0],[0,1],[1,0],[1,1],[0,2],[1,2],[0,3],[1,3]]};
+  w.onq=q=>w.load(build(O[q],q));w.onq('a');
+}
+
+/* ---------- verrouillage ---------- */
+{
+  const w=mk('a-lock',760,520);
+  const L=(c,t,m,p,cls)=>({c,t,cls:cls||'lk',msg:m,panel:p});
+  const st=(x,y,lx,ly,cx,cy)=>[['x',x,cx||''],['y',y,cy||''],['verrou x',lx,''],['verrou y',ly,'']];
+  function base(){return schedSteps(['T1 (+1)','T2 (×2)'],'Base de données',{msg:`Les verrous sont libérés <b>dès qu'on a fini</b> avec un objet.`,panel:st(100,100,'libre','libre')},[
+    L(0,'lock-X(x)','T1 verrouille x.',st(100,100,'T1','libre')),L(0,'r1(x) · lit 100','T1 lit x = 100.',null,'rd'),L(0,'w1(x) · écrit 101','T1 écrit 101.',st(101,100,'T1','libre','new'),'t1'),L(0,'unlock(x)','T1 libère x.',st(101,100,'libre','libre')),
+    L(1,'lock-X(x)','T2 verrouille x.',st(101,100,'T2','libre')),L(1,'r2(x) · lit 101','T2 lit 101.',null,'rd'),L(1,'w2(x) · écrit 202','T2 écrit 202.',st(202,100,'T2','libre','new'),'t2'),L(1,'unlock(x)','T2 libère x.',st(202,100,'libre','libre')),
+    L(1,'lock-X(y)','T2 verrouille y.',st(202,100,'libre','T2')),L(1,'r2(y) · lit 100','T2 lit y = 100.',null,'rd'),L(1,'w2(y) · écrit 200','T2 écrit 200.',st(202,200,'libre','T2','','new'),'t2'),L(1,'unlock(y)','T2 libère y.',st(202,200,'libre','libre')),
+    L(0,'lock-X(y)','T1 verrouille y.',st(202,200,'libre','T1')),L(0,'r1(y) · lit 200','T1 lit 200.',null,'rd'),L(0,'w1(y) · écrit 201','T1 écrit 201.',st(202,201,'libre','T1','','new'),'t1'),L(0,'unlock(y)','T1 libère y.',st(202,201,'libre','libre','bad','bad'))],
+    {msg:`<b class="wr">x = 202 mais y = 201 : x ≠ y !</b> Chaque accès était verrouillé, mais T1 passe avant T2 sur x et après T2 sur y : graphe T1 → T2 → T1, un cycle. Le verrouillage de base ne suffit pas.`})}
+  function tpl(){return schedSteps(['T1 (+1)','T2 (×2)'],'Base de données',{msg:`2PL : une transaction prend <b>tous</b> ses verrous avant d'en libérer <b>un seul</b>.`,panel:st(100,100,'libre','libre')},[
+    L(0,'lock-X(x)','T1 verrouille x.',st(100,100,'T1','libre')),L(0,'r1(x) · lit 100','T1 lit 100.',null,'rd'),L(0,'w1(x) · écrit 101','T1 écrit 101.',st(101,100,'T1','libre','new'),'t1'),
+    L(0,'lock-X(y)','T1 verrouille aussi y <b>avant</b> de libérer quoi que ce soit (phase 1).',st(101,100,'T1','T1')),L(0,'unlock(x)','T1 libère x (phase 2 : plus aucune demande de verrou).',st(101,100,'libre','T1')),
+    L(1,'lock-X(x)','T2 verrouille x.',st(101,100,'T2','T1')),L(1,'r2(x) · lit 101','T2 lit 101.',null,'rd'),L(1,'w2(x) · écrit 202','T2 écrit 202.',st(202,100,'T2','T1','new'),'t2'),
+    L(1,'lock-X(y) → attend','T2 veut y, mais T1 le détient : <b class="wr">T2 attend</b>.',null,'bad'),
+    L(0,'r1(y) · lit 100','T1 lit y = 100.',null,'rd'),L(0,'w1(y) · écrit 101','T1 écrit 101.',st(202,101,'T2','T1','','new'),'t1'),L(0,'unlock(y)','T1 libère y : T2 peut l\'obtenir.',st(202,101,'T2','T2')),
+    L(1,'r2(y) · lit 101','T2 lit 101.',null,'rd'),L(1,'w2(y) · écrit 202','T2 écrit 202.',st(202,202,'T2','T2','','new'),'t2'),L(1,'unlock(x), unlock(y)','T2 libère tout.',st(202,202,'libre','libre','ok','ok'))],
+    {msg:`<b class="ok">x = y = 202</b>. Le 2PL a forcé T2 à attendre : l'historique est équivalent à T1 ; T2. Le 2PL garantit un historique <b>sérialisable par conflit</b>.`})}
+  w.onq=q=>w.load(q=='base'?base():tpl());w.onq('base');
+}
+{
+  const w=mk('a-dead',760,290);
+  const L=(c,t,m,p,cls)=>({c,t,cls:cls||'lk',msg:m,panel:p});
+  w.load(schedSteps(['T1','T2'],'Verrous',{msg:`Un historique partiel avec des verrous S (lecture) et X (écriture).`,panel:[['x','libre',''],['y','libre','']]},[
+    L(0,'lock-X(x)','T1 prend un verrou exclusif sur x.',[['x','X · T1',''],['y','libre','']]),L(0,'r1(x)','T1 lit x.',null,'rd'),L(0,'w1(x)','T1 écrit x.',null,'t1'),
+    L(1,'lock-S(y)','T2 prend un verrou partagé sur y.',[['x','X · T1',''],['y','S · T2','']]),L(1,'r2(y)','T2 lit y.',null,'rd'),
+    L(1,'lock-S(x) → attend','T2 veut lire x, mais T1 a un verrou X : <b class="wr">T2 attend T1</b>.',[['x','X · T1',''],['y','S · T2',''],['T2','attend T1','bad']],'bad'),
+    L(0,'lock-X(y) → attend','T1 veut écrire y, mais T2 a un verrou S : <b class="wr">T1 attend T2</b>.',[['x','X · T1',''],['y','S · T2',''],['T2','attend T1','bad'],['T1','attend T2','bad']],'bad')],
+    {msg:`<b class="wr">Interblocage</b> : ni T1 ni T2 ne peut avancer (chacune attend l'autre). Le système doit <b>annuler</b> l'une des deux.`}));
+}
+
+/* ---------- tampon / disque / journal ---------- */
+const CODE=['read(A, a); a = a − 100;','write(A, a);','read(B, b); b = b + 100;','write(B, b);','commit;'];
+function store(o){
+  const E={};E.cb=box(10,20,300,170,'area');E.ct=tx(20,24,'T1 : transfert de 100 $ de A à B','b',290);
+  CODE.forEach((c,i)=>{E['c'+i]=chip(18,52+i*26,284,24,c,'code '+(o.cur===i?'rd':''))});
+  E.bb=box(340,20,190,100,'mem');E.bt=tx(350,24,'Tampon mémoire','r',180);
+  if(o.buf){if(o.buf.A)E.bA=chip(352,52,166,26,'A = '+o.buf.A,o.bc&&o.bc.A||'');if(o.buf.B)E.bB=chip(352,84,166,26,'B = '+o.buf.B,o.bc&&o.bc.B||'')}
+  E.db=box(340,170,190,100,'disk');E.dt=tx(350,174,'Disque','bl',180);
+  E.dA=chip(352,202,166,26,'A = '+o.disk.A,(o.dc&&o.dc.A)||'');E.dB=chip(352,234,166,26,'B = '+o.disk.B,(o.dc&&o.dc.B)||'');
+  if(o.log){E.lb=box(555,170,200,150,'disk');E.lt=tx(565,174,'Journal (stable)','bl',180);o.log.forEach((l,i)=>{E['l'+i]=chip(563,200+i*28,184,24,l,i==o.log.length-1&&o.lnew?'new':'')})}
+  if(o.crash)E.cr=box(345,128,190,30,'crash','⚡ PANNE');
+  return E;
+}
+{
+  const w=mk('a-naive',760,330);
+  function nf(){return[
+    {els:store({disk:{A:800,B:400}}),msg:`Au départ, A = 800 et B = 400 sur le disque.`},
+    {els:store({cur:0,buf:{A:'800'},disk:{A:800,B:400}}),msg:`On charge A dans le tampon : a = 800 − 100 = 700.`},
+    {els:store({cur:1,buf:{A:'700'},bc:{A:'new'},disk:{A:800,B:400}}),msg:`write(A) : A = 700 <b>dans le tampon</b>.`},
+    {els:store({cur:2,buf:{A:'700',B:'400'},disk:{A:800,B:400}}),msg:`On charge B : b = 400 + 100 = 500.`},
+    {els:store({cur:3,buf:{A:'700',B:'500'},bc:{B:'new'},disk:{A:800,B:400}}),msg:`write(B) : B = 500 dans le tampon.`},
+    {els:store({cur:4,buf:{A:'700',B:'500'},disk:{A:800,B:400}}),msg:`<b>Commit</b>, mais <b>sans forcer</b> : les écritures ne sont pas encore sur le disque.`},
+    {els:store({crash:1,disk:{A:800,B:400},dc:{A:'bad',B:'bad'}}),msg:`<b class="wr">Panne</b> juste après le commit : le tampon est perdu, le disque a encore 800 et 400. Les effets de T1 sont <b>perdus</b>. Solution naïve : <b>forcer</b>, c'est-à-dire tout écrire sur le disque au commit.`}]}
+  function st(){return[
+    {els:store({disk:{A:800,B:400}}),msg:`Au départ, A = 800 et B = 400.`},
+    {els:store({cur:0,buf:{A:'800'},disk:{A:800,B:400}}),msg:`On charge A : a = 700.`},
+    {els:store({cur:1,buf:{A:'700'},bc:{A:'new'},disk:{A:800,B:400}}),msg:`write(A) : A = 700 dans le tampon.`},
+    {els:store({cur:1,buf:{A:'700'},disk:{A:'700',B:400},dc:{A:'new'}}),msg:`<b>Vol</b> : le tampon a besoin de place et écrit A = 700 sur le disque <b>avant</b> le commit.`},
+    {els:store({cur:2,buf:{A:'700',B:'400'},disk:{A:'700',B:400}}),msg:`On charge B…`},
+    {els:store({crash:1,disk:{A:700,B:400},dc:{A:'bad',B:'bad'}}),msg:`<b class="wr">Panne avant le commit</b> : le disque a A = 700 et B = 400, et <b>aucun moyen</b> de retrouver l'ancien A. Solution naïve : <b>pas de vol</b>, c'est-à-dire n'écrire sur le disque qu'au commit.`}]}
+  w.onq=q=>w.load(q=='force'?nf():st());w.onq('force');
+}
+{
+  const w=mk('a-wal',760,330);
+  const L0=['&lt;T1, start&gt;'],L1=[...L0,'&lt;T1, A, 800, 700&gt;'],L2=[...L1,'&lt;T1, B, 400, 500&gt;'],L3=[...L2,'&lt;T1, commit&gt;'];
+  const common=[
+    {els:store({disk:{A:800,B:400},log:[]}),msg:`Même transfert, mais avec un <b>journal</b>.`},
+    {els:store({disk:{A:800,B:400},log:L0,lnew:1}),msg:`T1 commence : <code>&lt;T1, start&gt;</code>.`},
+    {els:store({cur:1,buf:{A:'700'},bc:{A:'new'},disk:{A:800,B:400},log:L1,lnew:1}),msg:`write(A) : A = 700 dans le tampon, et on journalise l'<b>ancienne</b> et la <b>nouvelle</b> valeur.`},
+    {els:store({cur:3,buf:{A:'700',B:'500'},bc:{B:'new'},disk:{A:800,B:400},log:L2,lnew:1}),msg:`write(B) : B = 500, journalisé aussi. <b>WAL</b> : ces enregistrements sont sur le disque <b>avant</b> que A et B y soient modifiés.`}];
+  function undo(){return[...common,
+    {els:store({cur:3,buf:{A:'700',B:'500'},disk:{A:'700',B:400},dc:{A:'new'},log:L2}),msg:`<b>Vol</b> permis : A = 700 est écrit sur le disque avant le commit.`},
+    {els:store({crash:1,disk:{A:700,B:400},dc:{A:'bad'},log:L2}),msg:`<b class="wr">Panne avant le commit.</b> Le disque est incohérent…`},
+    {els:store({disk:{A:800,B:400},dc:{A:'ok'},log:L2}),msg:`…mais le journal contient l'<b>ancienne valeur</b> de A (800) : on <b>annule</b> T1. Atomicité ✓`}]}
+  function redo(){return[...common,
+    {els:store({cur:4,buf:{A:'700',B:'500'},disk:{A:800,B:400},log:L3,lnew:1}),msg:`Commit : on écrit <code>&lt;T1, commit&gt;</code> dans le journal. <b>Pas de force</b> : A et B ne sont pas encore sur le disque.`},
+    {els:store({crash:1,disk:{A:800,B:400},dc:{A:'bad',B:'bad'},log:L3}),msg:`<b class="wr">Panne après le commit</b>, avant que A et B soient sur le disque.`},
+    {els:store({disk:{A:700,B:500},dc:{A:'ok',B:'ok'},log:L3}),msg:`Le journal contient les <b>nouvelles valeurs validées</b> : on <b>réexécute</b> T1. Durabilité ✓`}]}
+  w.onq=q=>w.load(q=='undo'?undo():redo());w.onq('undo');
+}
+
+/* ---------- récupération à partir du journal ---------- */
+{
+  const w=mk('a-rec',760,480);
+  const LOG=['T1, start','T1, x, 99, 100','T2, start','T2, y, 199, 200','T3, start','T3, z, 51, 50','T2, w, 1000, 10','T2, commit','T4, start','T3, abort','T4, y, 200, 50'];
+  function els(o){const E={},LX=340,LY=i=>34+i*30;
+    E.db=box(10,20,230,170,'disk');E.dt=tx(20,24,'Disque','bl');
+    ['x','y','z','w'].forEach((k,i)=>{E['v'+k]=chip(22,52+i*32,206,26,k+' : '+o.v[k],(o.vc||{})[k]||'')});
+    E.ub=box(10,220,230,90,'mem');E.ut=tx(20,224,'U : actives à la panne','r',220);
+    o.U.forEach((t,i)=>{E['u'+t]=chip(22+i*52,254,46,28,t,'')});
+    E.lb=box(LX-10,20,300,(LOG.length+1+(o.extra||[]).length)*30+28,'disk');E.lt=tx(LX,24,'Journal','bl');
+    [...LOG,...(o.extra||[])].forEach((l,i)=>{E['L'+i]=chip(LX,LY(i>=LOG.length?i+1:i)+12,250,26,'&lt;'+l+'&gt;',i==o.cur?'rd':(i>=LOG.length?'new':''))});
+    if(o.cur!=null)E.p=chip(LX+256,LY(o.cur)+12,34,26,o.back?'↑':'↓','ptr');
+    E.cr=box(LX,LY(LOG.length)+12,250,26,'crash','⚡ panne ici');
+    if(o.phase)E.ph=tx(10,330,o.phase,'b',300);
+    return E}
+  const S=[];let v={x:99,y:199,z:51,w:1000},U=[];
+  S.push({els:els({v,U}),msg:`Après la panne, le disque contient x = 99, y = 199, z = 51, w = 1000.`});
+  const redo=[
+    [()=>U.push('T1'),`&lt;T1, start&gt; : T1 entre dans U.`],[()=>{v.x=100;return'x'},`On réexécute : x = 100.`],
+    [()=>U.push('T2'),`T2 entre dans U.`],[()=>{v.y=200;return'y'},`y = 200.`],
+    [()=>U.push('T3'),`T3 entre dans U.`],[()=>{v.z=50;return'z'},`z = 50.`],
+    [()=>{v.w=10;return'w'},`w = 10.`],[()=>{U=U.filter(t=>t!='T2')},`&lt;T2, commit&gt; : T2 sort de U.`],
+    [()=>U.push('T4'),`T4 entre dans U.`],[()=>{U=U.filter(t=>t!='T3');v.z=51;return'z'},`&lt;T3, abort&gt; : T3 avait été annulée (z revient à 51), elle sort de U.`],
+    [()=>{v.y=50;return'y'},`y = 50. Fin du journal.`]];
+  redo.forEach(([f,m],i)=>{const k=f();S.push({els:els({v:{...v},U:[...U],cur:i,vc:typeof k=='string'?{[k]:'new'}:{},phase:'Phase de réexécution (vers l\'avant)'}),msg:m})});
+  S.push({els:els({v:{...v},U:[...U],phase:'Fin de la réexécution'}),msg:`On a « répété l'histoire ». U = {T1, T4} : ces transactions étaient actives à la panne, il faut les <b>annuler</b>.`});
+  const extra=[];
+  S.push({els:els({v:{...v},U:[...U],cur:10,back:1,vc:{y:'new'},phase:'Phase d\'annulation (vers l\'arrière)'}),msg:`On remonte le journal. &lt;T4, y, 200, 50&gt; : T4 est dans U, donc y reprend l'ancienne valeur <b>200</b>.`});v.y=200;
+  S[S.length-1].els=els({v:{...v},U:[...U],cur:10,back:1,vc:{y:'new'},phase:'Phase d\'annulation (vers l\'arrière)'});
+  extra.push('T4, abort');U=U.filter(t=>t!='T4');
+  S.push({els:els({v:{...v},U:[...U],cur:8,back:1,extra:[...extra],phase:'Phase d\'annulation (vers l\'arrière)'}),msg:`&lt;T4, start&gt; : T4 est entièrement annulée, on écrit <b>&lt;T4, abort&gt;</b>.`});
+  v.x=99;S.push({els:els({v:{...v},U:[...U],cur:1,back:1,extra:[...extra],vc:{x:'new'},phase:'Phase d\'annulation (vers l\'arrière)'}),msg:`&lt;T1, x, 99, 100&gt; : T1 est dans U, donc x reprend <b>99</b>.`});
+  extra.push('T1, abort');U=[];
+  S.push({els:els({v:{...v},U,cur:0,back:1,extra:[...extra],phase:'Phase d\'annulation (vers l\'arrière)'}),msg:`&lt;T1, start&gt; : on écrit <b>&lt;T1, abort&gt;</b>. U est vide.`});
+  S.push({els:els({v:{...v},U,extra:[...extra],vc:{x:'ok',y:'ok',z:'ok',w:'ok'},phase:'Récupération terminée'}),msg:`Résultat : x = 99, y = 200, z = 51, w = 10. Seule <b>T2</b> (validée) a laissé ses effets. D'abord réexécuter (vers l'avant), puis annuler (vers l'arrière).`});
+  w.load(S);
+}
+
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>INF3710 – Exercices de préparation</title>
+<meta name="claude:search" content="Exercices de préparation à l'examen final de bases de données avec solutions expliquées : requêtes SQL sur une base de location de voitures, optimisation d'un plan logique, niveaux d'isolation, équivalence par conflits, graphe de précédence, 2PL et interblocage, récupération par journal. Les solutions sont cachées et certaines sont animées pas à pas.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#e6e9ee);--mute:light-dark(#5a6070,#9aa2b1);--line:light-dark(#cfd4dc,#2f3642);--card:light-dark(#f5f6f8,#171b22);--rd:light-dark(#0b4f8a,#5aa6ea);--wr:light-dark(#c1121f,#ff5a5f);--rdt:light-dark(#e3eef8,#132a40);--wrt:light-dark(#fbe5e6,#3a1519);--hit:#ffe27a;--ok:light-dark(#1d7a3a,#5cc77d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Literata,Georgia,serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+main{max-width:980px;margin:0 auto;padding:0 18px 90px}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:40px 0 12px}
+h2{font-size:27px;line-height:1.15;margin:60px 0 8px;padding-top:18px;border-top:2px solid var(--ink)}
+h3{font-size:19px;margin:26px 0 6px}
+p,li{max-width:70ch}.mute{color:var(--mute)}
+code{font-family:ui-monospace,Menlo,monospace;font-size:.86em;background:var(--card);padding:1px 5px;border-radius:4px}
+pre{font-family:ui-monospace,Menlo,monospace;font-size:14px;line-height:1.5;background:var(--card);padding:12px 14px;border-radius:8px;overflow-x:auto}
+.rd{color:var(--rd);font-weight:600}.wr{color:var(--wr);font-weight:600}.ok{color:var(--ok);font-weight:600}
+html{scroll-padding-top:16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.lead{font-size:20px;max-width:62ch}
+.rule{background:var(--card);border-left:4px solid var(--wr);padding:14px 18px;margin:18px 0;border-radius:0 8px 8px 0}
+.part{font-size:15px;color:var(--wr);font-weight:700;margin:56px 0 -40px}
+.toc{display:grid;gap:4px;margin:14px 0 0;padding:0;list-style:none;font-size:15px}.toc a{color:var(--rd)}
+.toc b{display:block;margin-top:8px;font-size:16px}
+</style>
+</head>
+<body>
+<main>
+<h1>INF3710 · Exercices de préparation<br>à l'examen final</h1>
+<p class="lead">Les 5 questions, avec une solution expliquée pour chacune. <b>Essaie d'abord</b>, puis ouvre la solution. Les questions 2, 4 et 5 ont des animations pas à pas.</p>
+<div class="rule">Schéma utilisé partout : <b>Car</b>(<u>license_plate</u>, model, color, daily_price) · <b>Customer</b>(<u>cust_id</u>, name, city, age) · <b>Rents</b>(<u>rent_id</u>, cust_id, license_plate, start_date, num_days). Clés étrangères : Rents.cust_id → Customer, Rents.license_plate → Car.</div>
+<ul class="toc"><li><a href="#q1">Q1 · SQL</a> · <a href="#q2">Q2 · Plan logique</a> · <a href="#q3">Q3 · Isolation</a> · <a href="#q4">Q4 · Conflits, sérialisabilité, 2PL</a> · <a href="#q5">Q5 · Récupération</a></li></ul>
+<style>
+.anim{border:1.5px solid var(--line);border-radius:12px;padding:14px;margin:16px 0 24px}
+.anim h4{margin:0 0 10px;font-size:16px}
+.qs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border-radius:8px;border:1.5px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:3px solid var(--rd);outline-offset:2px}
+button:disabled{opacity:.35;cursor:default}
+button.on{background:var(--ink);color:var(--bg)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.io{margin-left:auto;font-size:15px;border:1.5px solid var(--wr);color:var(--wr);border-radius:8px;padding:6px 12px;white-space:nowrap}
+.io b{font-size:20px}
+.pos{font-size:13px;color:var(--mute)}
+.msg{min-height:56px;margin:10px 0 0;padding:10px 12px;background:var(--card);border-radius:8px;max-width:none}
+.stage{position:relative;width:100%;overflow:hidden}
+.sc{position:absolute;left:0;top:0;transform-origin:0 0}
+.el{position:absolute;left:0;top:0;transition:transform .75s cubic-bezier(.45,0,.2,1),width .75s cubic-bezier(.45,0,.2,1),height .75s cubic-bezier(.45,0,.2,1),opacity .5s,background-color .35s,border-color .35s,color .35s,box-shadow .35s}
+.box{border:1.5px solid var(--ink);border-radius:8px;background:var(--bg);z-index:1}
+.box.read{border-color:var(--rd);background:var(--rdt);box-shadow:0 0 0 2px var(--rd)}
+.box.write{border-color:var(--wr);background:var(--wrt);box-shadow:0 0 0 2px var(--wr)}
+.box.area{border:1.5px dashed var(--line);background:transparent;z-index:0}
+.box.mem{border:1.5px dashed var(--wr);background:transparent;z-index:0}
+.box.disk{border:1.5px dashed var(--rd);background:transparent;z-index:0;border-radius:14px}
+.box.op{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-size:13px;line-height:1.2;border-radius:22px;padding:2px 8px}
+.box.op b{display:block;font-size:14px}
+.box.tmp{border:1.5px dashed var(--wr);background:transparent;z-index:0}
+.box.cell{border:1px solid var(--ink);border-radius:0;background:transparent;z-index:0}
+.box.fill{background:var(--ink)}
+.box.part{border-color:var(--ok)}
+.box.frame{border-radius:4px}
+.chip{display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:5px;background:var(--bg);font-size:14px;z-index:2;white-space:nowrap;overflow:hidden;padding:0 6px}
+.chip.hit{background:var(--hit);color:#10131a;font-weight:700;border-color:#c9a300}
+.chip.new{border:2px solid var(--wr);font-weight:700}
+.chip.del{color:var(--wr);text-decoration:line-through;text-decoration-thickness:2px;border-color:var(--wr)}
+.chip.rd{border:2px solid var(--rd);background:var(--rdt)}
+.chip.ptr{border:0;background:transparent;color:var(--rd);font-size:22px;padding:0}
+.chip.dim{color:var(--mute);border-style:dashed;background:transparent}
+.chip .cur{color:var(--wr);font-weight:700}
+.tx{font-size:13px;color:var(--mute);white-space:nowrap;z-index:3}
+.tx.b{color:var(--ink);font-weight:600;font-size:14px}
+.tx.r{color:var(--wr);font-weight:700}
+.tx.g{color:var(--ok);font-weight:700}
+.tx.bl{color:var(--rd);font-weight:700}
+.ln{height:0;border-top:1.5px solid currentColor;color:var(--mute);transform-origin:0 0;z-index:0}
+.ln::after{content:"";position:absolute;right:-1px;top:-5.5px;border-left:9px solid currentColor;border-top:4.5px solid transparent;border-bottom:4.5px solid transparent}
+.ln.on{color:var(--ok);border-top-width:3px}.ln.on::after{top:-7px}
+.ln.no::after{display:none}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:14px;margin:12px 0}
+.card{background:var(--card);border-radius:10px;padding:14px 16px;font-size:16px}
+.card h3{margin:0 0 6px;font-size:17px}
+.card ul{margin:0;padding-left:18px}
+.form{display:block;text-align:center;font-size:19px;margin:12px 0;padding:10px;background:var(--card);border-radius:8px}
+details{background:var(--card);border-radius:8px;padding:10px 14px;margin:10px 0}
+summary{cursor:pointer;font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:10px 0}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}
+</style>
+<style>
+.box.vl{border:0;background:var(--wr);border-radius:0}
+.box.node{border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:17px}
+.box.node.t4,.box.node.read{border-color:var(--rd);background:var(--rdt)}
+.box.crash{border:0;background:transparent;color:var(--wr);font-weight:700;font-size:18px;display:flex;align-items:center}
+.box.grp{border:2px solid var(--ok);border-top:0;border-radius:0 0 10px 10px;background:transparent;z-index:0}
+.box.grp.red{border-color:var(--wr)}
+.chip.lk{color:var(--rd);border-style:dashed}
+.chip.bad{background:var(--wrt);border:2px solid var(--wr);color:var(--wr);font-weight:700}
+.chip.ok{border:2px solid var(--ok);color:var(--ok);font-weight:700}
+.chip.t1{color:var(--wr);font-weight:700}.chip.t2{color:var(--rd);font-weight:700}
+.chip.code{justify-content:flex-start;font-family:ui-monospace,Menlo,monospace;font-size:13px;border-color:transparent;background:transparent}
+.chip.code.rd{background:var(--rdt);border:2px solid var(--rd)}
+.chip.dim{color:var(--mute);border-style:dashed;background:transparent}
+.ln.r{color:var(--wr);border-top-width:2.5px}
+.ln.b{color:var(--rd);border-top-width:2.5px}
+.ln.g{color:var(--ok);border-top-width:2.5px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:10px 0}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}
+th{font-size:14px}
+td.n{color:var(--ok);font-weight:600}td.y{color:var(--wr);font-weight:600}
+.scroll{overflow-x:auto}
+</style>
+<style>
+.box.op.sel{border-color:var(--rd);background:var(--rdt);box-shadow:0 0 0 2px var(--rd)}
+.box.op.chg{border-color:var(--wr);background:var(--wrt);box-shadow:0 0 0 2px var(--wr)}
+.box.op.win{border-color:var(--ok);box-shadow:0 0 0 2px var(--ok)}
+details.sol{background:transparent;border:1.5px solid var(--ok);border-radius:10px;padding:0 16px;margin:12px 0 20px}
+details.sol>summary{padding:12px 0;color:var(--ok);font-size:16px}
+details.sol[open]>summary{border-bottom:1px solid var(--line);margin-bottom:8px}
+.q{background:var(--card);border-radius:10px;padding:12px 16px;margin:12px 0}
+.q p{margin:4px 0}
+.ans{font-size:18px;font-weight:700}
+.chip.t3{color:var(--ok);font-weight:700}
+h3 .tag{font-size:14px;color:var(--mute);font-weight:400}
+</style>
+
+<h2 id="q1">Question 1 · Requêtes SQL</h2>
+<p>Supposons que <code>daily_price</code> et <code>num_days</code> sont des entiers, et que <code>start_date</code> est de type DATE (format yyyy-mm-dd), comparable avec &lt;, ≤, &gt;, ≥ et =.</p>
+
+<h3>(a) Les modèles distincts de voitures louées par 'Natalie'</h3>
+<details class="sol"><summary>Voir la solution</summary>
+<pre>SELECT DISTINCT C.model
+FROM Car C
+  JOIN Rents R    ON C.license_plate = R.license_plate
+  JOIN Customer U ON R.cust_id = U.cust_id
+WHERE U.name = 'Natalie';</pre>
+<p>On relie les trois tables par les clés étrangères, on garde les locations de Natalie, et <code>DISTINCT</code> enlève les modèles en double (si elle a loué deux fois le même modèle).</p>
+</details>
+
+<h3>(b) Le nombre de voitures Tesla distinctes louées par un client de Montréal, avec une location qui commence après le 1er janvier 2023</h3>
+<details class="sol"><summary>Voir la solution</summary>
+<pre>SELECT COUNT(DISTINCT C.license_plate)
+FROM Car C
+  JOIN Rents R    ON C.license_plate = R.license_plate
+  JOIN Customer U ON R.cust_id = U.cust_id
+WHERE C.model = 'Tesla'
+  AND U.city = 'Montreal'
+  AND R.start_date &gt; DATE '2023-01-01';</pre>
+<p>Le piège : une même voiture peut avoir été louée plusieurs fois. On compte donc les <b>plaques distinctes</b>, pas les lignes. « Après le 1er janvier » est pris au sens strict (&gt;) ; si ton prof l'entend au sens large, utilise ≥.</p>
+</details>
+
+<h3>(c) Les noms des clients qui ont loué au moins une voiture de <b>chacun</b> des modèles de l'entreprise</h3>
+<details class="sol"><summary>Voir la solution</summary>
+<p>C'est une <b>division</b> : « pour chaque modèle, le client en a loué un ». On la traduit par une double négation : il n'existe <b>aucun</b> modèle que le client n'a <b>pas</b> loué.</p>
+<pre>SELECT U.name
+FROM Customer U
+WHERE NOT EXISTS (
+  SELECT *
+  FROM Car C
+  WHERE NOT EXISTS (
+    SELECT *
+    FROM Rents R
+      JOIN Car C2 ON R.license_plate = C2.license_plate
+    WHERE R.cust_id = U.cust_id
+      AND C2.model = C.model ) );</pre>
+<p><b>Autre solution</b>, en comptant : le client a loué autant de modèles distincts qu'il en existe.</p>
+<pre>SELECT U.name
+FROM Customer U
+  JOIN Rents R ON U.cust_id = R.cust_id
+  JOIN Car C   ON R.license_plate = C.license_plate
+GROUP BY U.cust_id, U.name
+HAVING COUNT(DISTINCT C.model) = (SELECT COUNT(DISTINCT model) FROM Car);</pre>
+<p>On groupe par <code>cust_id</code> (et pas seulement par <code>name</code>) : deux clients différents peuvent avoir le même nom.</p>
+</details>
+
+<h3>(d) Parmi les clients de moins de 65 ans, ceux qui ont payé le montant total le plus élevé</h3>
+<p>Montant d'une location = <code>daily_price × num_days</code>.</p>
+<details class="sol"><summary>Voir la solution</summary>
+<pre>WITH Total AS (
+  SELECT R.cust_id, SUM(C.daily_price * R.num_days) AS montant
+  FROM Rents R
+    JOIN Car C      ON R.license_plate = C.license_plate
+    JOIN Customer U ON R.cust_id = U.cust_id
+  WHERE U.age &lt; 65
+  GROUP BY R.cust_id )
+SELECT cust_id
+FROM Total
+WHERE montant = (SELECT MAX(montant) FROM Total);</pre>
+<p>On calcule d'abord le total de chaque client de moins de 65 ans, puis on garde ceux dont le total est égal au maximum. Cette forme garde <b>tous les ex aequo</b>, contrairement à <code>ORDER BY … LIMIT 1</code>. Le filtre sur l'âge doit être appliqué <b>avant</b> de chercher le maximum.</p>
+</details>
+
+<h2 id="q2">Question 2 · Optimiser un plan logique</h2>
+<div class="q"><p>On veut les noms des clients de 'Montreal' qui ont loué une voiture 'Ford' pendant <b>plus de 10 jours</b>. Le plan donné :</p>
+<p style="text-align:center">π<sub>name</sub>( σ<sub>city='Montreal' ∧ model='Ford' ∧ num_days&gt;10 ∧ Car.license_plate=Rents.license_plate ∧ Rents.cust_id=Customer.cust_id</sub>( (Car × Rents) × Customer ) )</p>
+<p>Il est très inefficace. Transforme-le avec les règles heuristiques du cours.</p></div>
+<details class="sol"><summary>Voir la solution animée</summary>
+<div class="anim" id="a-q2"><h4>Du plan inefficace au plan optimisé</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<p><b>Plan final :</b></p>
+<p style="text-align:center">π<sub>name</sub>( ( π<sub>license_plate</sub>(σ<sub>model='Ford'</sub> Car) ⋈<sub>Car.license_plate = Rents.license_plate</sub> π<sub>cust_id, license_plate</sub>(σ<sub>num_days&gt;10</sub> Rents) ) ⋈<sub>Rents.cust_id = Customer.cust_id</sub> π<sub>cust_id, name</sub>(σ<sub>city='Montreal'</sub> Customer) )</p>
+<p>Les règles utilisées : <b>scinder</b> la conjonction de σ, <b>pousser les σ vers le bas</b>, <b>remplacer σ + × par ⋈</b> (σ<sub>p</sub>(R × S) = R ⋈<sub>p</sub> S), puis <b>pousser les π</b>. Les deux premières règles apportent presque tout le gain : plus de produit cartésien, et des tables beaucoup plus petites avant les jointures.</p>
+</details>
+
+<h2 id="q3">Question 3 · Niveau d'isolation le moins restrictif</h2>
+<h3>(a)</h3>
+<pre>BEGIN TRANSACTION;
+UPDATE Car SET daily_price = daily_price * 0.9 WHERE model = 'Tesla';
+COMMIT;</pre>
+<details class="sol"><summary>Voir la solution</summary>
+<p class="ans">Lecture validée (READ COMMITTED)</p>
+<p>La transaction <b>lit</b> chaque Tesla (son modèle et son prix) <b>une seule fois</b>, puis l'écrit. Elle ne relit jamais la même donnée : pas de risque de lecture non répétable ni de fantôme. Le seul risque : une autre transaction modifie le prix d'une Tesla <b>sans valider</b>. En lecture non validée, on appliquerait le rabais sur une valeur « sale » qui pourrait être annulée. La lecture validée l'empêche. C'est le même raisonnement que l'exemple du cours avec <code>UPDATE Commande SET prix = 25 WHERE oid = o1</code>.</p>
+</details>
+<h3>(b)</h3>
+<pre>BEGIN TRANSACTION;
+UPDATE Rents SET num_days = num_days + 5 WHERE cust_id = 2639;
+SELECT MAX(num_days) FROM Rents GROUP BY cust_id;
+COMMIT;</pre>
+<details class="sol"><summary>Voir la solution</summary>
+<p class="ans">Sérialisable (SERIALIZABLE)</p>
+<p>La transaction lit les locations du client 2639 <b>deux fois</b> : dans l'UPDATE, puis dans le SELECT, qui parcourt toute la table. Entre les deux, une autre transaction pourrait <b>insérer</b> une nouvelle location pour le client 2639 et valider. Le SELECT verrait alors une ligne de 2639 <b>sans</b> les +5 : c'est une <b>lecture fantôme</b>, et le résultat ne correspond à aucun ordre en série. La lecture répétable ne protège pas contre les fantômes ; il faut donc le niveau sérialisable.</p>
+<p class="mute" style="font-size:15px">Les lignes déjà modifiées par l'UPDATE sont à la transaction elle-même (relire ses propres écritures n'est pas une lecture sale), et les lignes des autres clients ne sont lues qu'une fois : le seul vrai danger, ce sont les fantômes. Comme dans l'exemple 4/4 du cours, si l'application sait qu'aucune insertion n'est possible pendant la transaction, un niveau plus faible suffirait.</p>
+</details>
+
+<h2 id="q4">Question 4 · Équivalence par conflits, sérialisabilité et 2PL</h2>
+<div class="q"><p>H1 : r1(a), r2(b), w3(a), w1(b), w2(b), w3(c), w1(c), r2(a)</p><p>H2 : r2(b), r1(a), w1(b), w3(a), w2(b), r2(a), w3(c), w1(c)</p><p>H3 : r1(a), w3(a), r2(b), w2(b), w1(b), w3(c), r2(a), w1(c)</p></div>
+<h3>(a) Quelles paires d'historiques sont équivalentes par conflits ?</h3>
+<details class="sol"><summary>Voir la solution</summary>
+<p><b>Étape 1 :</b> les trois historiques ont les mêmes transactions, avec le même ordre interne : T1 = r1(a), w1(b), w1(c) ; T2 = r2(b), w2(b), r2(a) ; T3 = w3(a), w3(c).</p>
+<p><b>Étape 2 :</b> les paires en conflit (transactions différentes, même objet, au moins une écriture). Sur a : (r1(a), w3(a)) et (w3(a), r2(a)) ; r1(a) et r2(a) ne sont pas en conflit (deux lectures). Sur b : (r2(b), w1(b)) et (w1(b), w2(b)) ; r2(b) et w2(b) sont de la même transaction. Sur c : (w3(c), w1(c)).</p>
+<div class="scroll"><table>
+<thead><tr><th>Paire en conflit</th><th>H1</th><th>H2</th><th>H3</th></tr></thead>
+<tbody>
+<tr><td>r1(a), w3(a)</td><td>&lt;</td><td>&lt;</td><td>&lt;</td></tr>
+<tr><td>w3(a), r2(a)</td><td>&lt;</td><td>&lt;</td><td>&lt;</td></tr>
+<tr><td>r2(b), w1(b)</td><td>&lt;</td><td>&lt;</td><td>&lt;</td></tr>
+<tr><td>w1(b), w2(b)</td><td>&lt;</td><td>&lt;</td><td class="y">&gt;</td></tr>
+<tr><td>w3(c), w1(c)</td><td>&lt;</td><td>&lt;</td><td>&lt;</td></tr>
+</tbody></table></div>
+<p class="ans">H1 ≡ H2 : oui · H1 et H3 : non · H2 et H3 : non</p>
+<p>H1 et H2 ont le même ordre pour toutes les paires. Dans H3, w2(b) vient <b>avant</b> w1(b) : cette paire est inversée, donc H3 n'est équivalent ni à H1 ni à H2.</p>
+</details>
+<h3>(b) i. Graphe de précédence de H1</h3>
+<details class="sol"><summary>Voir la solution animée</summary>
+<div class="anim" id="a-q4g"><h4>Une arête par paire en conflit de H1</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<p><b>Intuition (2 phrases) :</b> T2 lit b <b>avant</b> que T1 l'écrive, donc T2 devrait passer avant T1 ; mais T2 réécrit b <b>après</b> T1, donc T1 devrait passer avant T2. Aucun ordre en série ne peut respecter les deux à la fois.</p>
+</details>
+<h3>(b) ii. Échanger deux paires conflictuelles pour rendre H1 sérialisable</h3>
+<details class="sol"><summary>Voir la solution animée</summary>
+<div class="anim" id="a-q4s"><h4>Deux échanges, sans changer l'ordre interne des transactions</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<p><b>Historique obtenu :</b> r1(a), w1(b), w3(a), r2(b), w2(b), w1(c), w3(c), r2(a)<br><b>Historique en série équivalent :</b> T1 ; T3 ; T2 = r1(a), w1(b), w1(c), w3(a), w3(c), r2(b), w2(b), r2(a)</p>
+<p class="mute" style="font-size:15px">D'autres réponses sont possibles, tant que le nouvel historique garde l'ordre interne de chaque transaction et que son graphe n'a plus de cycle.</p>
+</details>
+<h3>(c) Verrous et interblocage</h3>
+<div class="q"><p><b>T1 :</b> read(X) · read(Y) · if X&gt;1: Y=Y+X · read(Z) · if Z&gt;1: Y=Y+Z · write(Y)</p><p><b>T2 :</b> read(Z) · read(X) · if X&lt;1: Z=Z+X · read(Y) · if Y&lt;1: Z=Z+Y · write(Z)</p></div>
+<details class="sol"><summary>Voir la solution</summary>
+<p><b>i.</b> Une transaction qui ne fait que <b>lire</b> un objet prend un verrou <b>partagé</b> ; si elle l'<b>écrit</b>, elle a besoin d'un verrou <b>exclusif</b>.</p>
+<table style="max-width:420px"><thead><tr><th></th><th>T1</th><th>T2</th></tr></thead><tbody>
+<tr><td>X</td><td>lock-S</td><td>lock-S</td></tr>
+<tr><td>Y</td><td class="y">lock-X</td><td>lock-S</td></tr>
+<tr><td>Z</td><td>lock-S</td><td class="y">lock-X</td></tr></tbody></table>
+<p><b>ii. Oui, un interblocage est possible.</b> T1 a besoin de Y en exclusif et de Z en partagé ; T2 a besoin de Z en exclusif et de Y en partagé. En 2PL strict, les verrous exclusifs ne sont libérés qu'au commit, donc chacune peut bloquer l'autre :</p>
+<div class="anim" id="a-q4d"><h4>Un exemple d'exécution en 2PL strict</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+</details>
+
+<h2 id="q5">Question 5 · Récupération avec le journal</h2>
+<div class="q"><p>Le journal au moment de la panne :</p>
+<p style="font-family:ui-monospace,Menlo,monospace;font-size:14px">&lt;T1,Start&gt; &lt;T1,A,100,11&gt; &lt;T2,Start&gt; &lt;T2,B,65,34&gt; &lt;T1,C,30,31&gt; &lt;T2,D,40,42&gt; &lt;T2,Commit&gt; &lt;T4,Start&gt; &lt;T4,D,42,50&gt; &lt;T4,B,34,28&gt; &lt;T1,E,190,15&gt; &lt;T4,Abort&gt; &lt;T3,Start&gt; &lt;T3,D,42,4&gt;</p>
+<p>i. Valeurs finales après REDO et UNDO · ii. Transactions en cours à la panne · iii. Enregistrements ajoutés au journal</p></div>
+<details class="sol"><summary>Voir la solution animée</summary>
+<div class="anim" id="a-q5"><h4>Réexécution vers l'avant, puis annulation vers l'arrière</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<div class="scroll"><table>
+<thead><tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th></tr></thead>
+<tbody><tr><td>Après REDO</td><td>11</td><td>34</td><td>31</td><td>4</td><td>15</td></tr>
+<tr><td><b>Après UNDO (final)</b></td><td><b>100</b></td><td><b>34</b></td><td><b>30</b></td><td><b>42</b></td><td><b>190</b></td></tr></tbody></table></div>
+<p><b>ii.</b> En cours à la panne : <b>T1 et T3</b> (T2 a validé, T4 a été annulée).<br><b>iii.</b> Enregistrements ajoutés, dans l'ordre : <b>&lt;T3, Abort&gt;</b> puis <b>&lt;T1, Abort&gt;</b>.</p>
+<p class="mute" style="font-size:15px">Comme dans l'exemple du cours (T3, abort), on considère que les effets de T4 avaient déjà été annulés avant son &lt;T4, Abort&gt; : à cet enregistrement, D et B reprennent les valeurs d'avant T4 (42 et 34). L'exemple du cours n'ajoute au journal que les enregistrements Abort ; si ton prof demande aussi de journaliser chaque valeur restaurée (« répéter l'histoire »), ajoute-les avant chaque Abort.</p>
+</details>
+</main>
+<script>
+{
+const $=(r,s)=>r.querySelector(s);
+/* ---------- moteur de scène ---------- */
+function Scene(host,W,H){
+  const sc=document.createElement('div');sc.className='sc';host.appendChild(sc);
+  host.style.aspectRatio=W+'/'+H;sc.style.width=W+'px';sc.style.height=H+'px';
+  const fit=()=>{sc.style.transform='scale('+(host.clientWidth/W)+')'};
+  const ro=new ResizeObserver(fit);ro.observe(host);fit();
+  const m=new Map();
+  function tr(e){
+    if(e.t=='ln'){const dx=e.x2-e.x1,dy=e.y2-e.y1;return['translate('+e.x1+'px,'+e.y1+'px) rotate('+(Math.atan2(dy,dx)*180/Math.PI)+'deg)',Math.hypot(dx,dy)]}
+    return['translate('+e.x+'px,'+e.y+'px)',e.w]
+  }
+  return function(els){
+    const seen=new Set();
+    for(const k in els){
+      const e=els[k];seen.add(k);let d=m.get(k),fresh=false;
+      if(d&&d._g){clearTimeout(d._t);d._g=false}
+      if(!d){d=document.createElement('div');sc.appendChild(d);m.set(k,d);fresh=true}
+      d.className='el '+e.t+' '+(e.cls||'');
+      const [t,w]=tr(e);
+      if(e.t!='ln')d.style.height=e.h+'px';
+      if(e.html!=null&&d._h!==e.html){d.innerHTML=e.html;d._h=e.html}
+      if(fresh){d.style.transition='none';d.style.width=w+'px';d.style.transform=e.from?'translate('+e.from[0]+'px,'+e.from[1]+'px)':t;d.style.opacity=0;d.getBoundingClientRect();d.style.transition=''}
+      d.style.width=w+'px';d.style.transform=t;d.style.opacity=e.op==null?1:e.op;
+    }
+    for(const [k,d] of m)if(!seen.has(k)&&!d._g){d._g=true;d.style.opacity=0;d._t=setTimeout(()=>{d.remove();m.delete(k)},600)}
+  }
+}
+const box=(x,y,w,h,cls,html)=>({t:'box',x,y,w,h,cls,html});
+const op=(x,y,w,h,html,cls)=>({t:'box',x,y,w,h,html,cls:'op '+(cls||'')});
+const chip=(x,y,w,h,html,cls,from)=>({t:'chip',x,y,w,h,html:'<span>'+html+'</span>',cls,from});
+const tx=(x,y,html,cls,w)=>({t:'tx',x,y,w:w||220,h:20,html,cls});
+const ln=(x1,y1,x2,y2,cls)=>({t:'ln',x1,y1,x2,y2,cls});
+function mk(id,W,H){
+  const root=document.getElementById(id),scene=Scene($(root,'.stage'),W,H),w={steps:[],i:0,t:null};
+  const play=$(root,'[data-a=play]');
+  function stop(){clearInterval(w.t);w.t=null;play.textContent='Lecture auto'}
+  function show(){const s=w.steps[w.i];scene(s.els);$(root,'.io b').textContent=s.io==null?'–':s.io;$(root,'.msg').innerHTML=s.msg;$(root,'.pos').textContent='Étape '+(w.i+1)+'/'+w.steps.length;$(root,'[data-a=prev]').disabled=w.i==0;$(root,'[data-a=next]').disabled=w.i==w.steps.length-1}
+  w.load=st=>{stop();w.steps=st;w.i=0;show()};
+  root.addEventListener('click',e=>{
+    const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.q){root.querySelectorAll('[data-q]').forEach(x=>x.classList.toggle('on',x==b));w.onq(b.dataset.q);return}
+    const a=b.dataset.a;
+    if(a=='prev'&&w.i>0){stop();w.i--;show()}
+    if(a=='next'&&w.i<w.steps.length-1){stop();w.i++;show()}
+    if(a=='reset'){stop();w.i=0;show()}
+    if(a=='play'){if(w.t){stop();return}if(w.i==w.steps.length-1){w.i=0;show()}play.textContent='Pause';w.t=setInterval(()=>{if(w.i<w.steps.length-1){w.i++;show()}else stop()},1700)}
+  });
+  return w;
+}
+
+
+/* ---------- historique à 1 ou 2 colonnes ---------- */
+function sched(o){
+  const E={},n=o.cols.length,cx=n==1?[170]:[140,350],cw=180,RH=o.rh||28;
+  o.cols.forEach((c,i)=>{E['h'+i]=tx(cx[i]-16,6,c,'b',80)});
+  if(n==2)E.vl=box(245,30,2,o.rows*RH+12,'vl');
+  E.ta=ln(24,36,24,38+o.rows*RH,'');E.tl=tx(4,42+o.rows*RH,'temps','',60);
+  o.ops.slice(0,o.k).forEach((p,i)=>{const y=38+i*RH;E['op'+i]=chip(cx[p.c]-cw/2,y,cw,RH-4,p.t,(i==o.k-1?'new ':'')+(p.cls||''),[cx[p.c]-cw/2,y-14])});
+  const px=470,pw=280;E.pb=box(px-10,30,pw+10,Math.max(80,(o.panel||[]).length*34+50),'area');E.pt=tx(px+4,36,o.ptitle||'','b',260);
+  (o.panel||[]).forEach(([l,v,c],j)=>{E['pv'+l]=chip(px+4,66+j*34,pw-18,28,l+' : <b>'+v+'</b>',c||'')});
+  return E;
+}
+function schedSteps(cols,ptitle,intro,ops,outro,rh){
+  const rows=ops.length;let pan=intro.panel;const S=[];
+  S.push({els:sched({cols,ops,k:0,panel:pan,ptitle,rows,rh}),msg:intro.msg});
+  ops.forEach((p,i)=>{if(p.panel)pan=p.panel;S.push({els:sched({cols,ops,k:i+1,panel:pan,ptitle,rows,rh}),msg:p.msg})});
+  if(outro){if(outro.panel)pan=outro.panel;S.push({els:sched({cols,ops,k:ops.length,panel:pan,ptitle,rows,rh}),msg:outro.msg})}
+  return S;
+}
+
+/* ---------- graphe de sérialisation ---------- */
+function graph(P,edges,extra){
+  const E={},R=26;
+  for(const k in P){E['n'+k]=box(P[k][0]-R,P[k][1]-R,2*R,2*R,'node '+(P[k][2]||''),'T<sub>'+k+'</sub>')}
+  edges.forEach(([a,b,c])=>{const [ax,ay]=P[a],[bx,by]=P[b],dx=bx-ax,dy=by-ay,L=Math.hypot(dx,dy),ux=dx/L,uy=dy/L;
+    const rev=edges.some(e=>e[0]==b&&e[1]==a),o=rev?8:0,px=-uy*o,py=ux*o;
+    E['e'+a+b]=ln(ax+ux*R+px,ay+uy*R+py,bx-ux*(R+2)+px,by-uy*(R+2)+py,c||'')});
+  return Object.assign(E,extra||{});
+}
+/* ---------- arbre de plan générique ---------- */
+function tree(root,X0,X1,Y0,DY,W,pre){
+  const E={},H=40;
+  const leaves=n=>n.k&&n.k.length?n.k.reduce((s,c)=>s+leaves(c),0):1;
+  function place(n,x0,x1,d){const y=Y0+d*DY;let cx;
+    if(n.k&&n.k.length){const tot=leaves(n);let acc=x0;const cs=n.k.map(c=>{const w=(x1-x0)*leaves(c)/tot;const r=place(c,acc,acc+w,d+1);acc+=w;return r});
+      cx=(cs[0]+cs[cs.length-1])/2;n.k.forEach((c,i)=>{E[(pre||'')+'e'+n.id+c.id]=ln(cs[i],y+DY,cx,y+H+1,'')})}
+    else cx=(x0+x1)/2;
+    const w=n.w||W;E[(pre||'')+n.id]=op(cx-w/2,y,w,H,n.h.includes('<b>')?n.h:'<span>'+n.h+'</span>',n.c||'');if(n.from)E[(pre||'')+n.id].from=n.from;
+    if(n.card!=null)E[(pre||'')+'c'+n.id]=tx(cx+22,y+H+2,n.card,n.cc||'card',90);
+    return cx}
+  place(root,X0,X1,0);return E;
+}
+
+
+/* ---------- Q2 : plan logique ---------- */
+{
+  const w=mk('a-q2',760,430);
+  const N=(id,h,k,c,ex)=>Object.assign({id,h,k,c},ex||{});
+  const L=(id,t)=>N(id,t);
+  const big='σ<sub>city=Montreal ∧ model=Ford ∧ num_days&gt;10</sub><br><span style="font-size:11px">∧ Car.lp=Rents.lp ∧ Rents.cust_id=Customer.cust_id</span>';
+  const T=r=>tree(r,20,740,10,62,150);
+  const s0=N('pj','<b>π</b>name',[N('s','<span>'+big+'</span>',[N('x2','<b>×</b>',[N('x1','<b>×</b>',[L('car','Car'),L('ren','Rents')]),L('cus','Customer')])],'',{w:360,h:'<span>'+big+'</span>'})]);
+  const s1=N('pj','<b>π</b>name',[N('s','<span>'+big+'</span>',[N('x2','<b>×</b>',[N('x1','<b>×</b>',[L('car','Car'),L('ren','Rents')],'chg'),L('cus','Customer')],'chg')],'chg',{w:360})]);
+  const join='σ<sub>Car.lp = Rents.lp ∧ Rents.cust_id = Customer.cust_id</sub>';
+  const s2=N('pj','<b>π</b>name',[N('s','<span>'+join+'</span>',[N('x2','<b>×</b>',[N('x1','<b>×</b>',[N('fc','σ<sub>model=Ford</sub>',[L('car','Car')],'chg',{from:[300,70]}),N('fr','σ<sub>num_days&gt;10</sub>',[L('ren','Rents')],'chg',{from:[300,70]})]),N('fu','σ<sub>city=Montreal</sub>',[L('cus','Customer')],'chg',{from:[300,70]})])],'',{w:330})]);
+  const s3=N('pj','<b>π</b>name',[N('x2','<b>⋈</b>Rents.cust_id = Customer.cust_id',[N('x1','<b>⋈</b>Car.lp = Rents.lp',[N('fc','σ<sub>model=Ford</sub>',[L('car','Car')]),N('fr','σ<sub>num_days&gt;10</sub>',[L('ren','Rents')])],'chg',{w:180}),N('fu','σ<sub>city=Montreal</sub>',[L('cus','Customer')])],'chg',{w:240})]);
+  const s4=N('pj','<b>π</b>name',[N('x2','<b>⋈</b>Rents.cust_id = Customer.cust_id',[N('x1','<b>⋈</b>Car.lp = Rents.lp',[N('pc','π<sub>license_plate</sub>',[N('fc','σ<sub>model=Ford</sub>',[L('car','Car')])],'chg',{w:140}),N('pr','π<sub>cust_id, license_plate</sub>',[N('fr','σ<sub>num_days&gt;10</sub>',[L('ren','Rents')])],'chg',{w:180})],'',{w:180}),N('pu','π<sub>cust_id, name</sub>',[N('fu','σ<sub>city=Montreal</sub>',[L('cus','Customer')])],'chg',{w:150})],'',{w:240})]);
+  const fix=n=>{if(!n.h.includes('<b>')&&!n.h.startsWith('<span>'))n.h='<span>'+n.h+'</span>';(n.k||[]).forEach(fix);return n};
+  [s0,s1,s2,s3,s4].forEach(fix);
+  w.load([
+    {els:T(s0),msg:`Le plan donné : deux <b>produits cartésiens</b>, puis un énorme filtre. Le produit crée |Car| × |Rents| × |Customer| tuples avant de filtrer !`},
+    {els:T(s1),msg:`<b>Règle 1, scinder σ :</b> σ<sub>p1 ∧ p2 ∧ …</sub> = σ<sub>p1</sub>(σ<sub>p2</sub>(…)). Chaque morceau de la condition peut maintenant bouger seul.`},
+    {els:T(s2),msg:`<b>Règle 2, pousser σ vers le bas :</b> chaque condition qui ne touche qu'une table descend juste au-dessus de cette table. On filtre <b>avant</b> de combiner.`},
+    {els:T(s3),msg:`<b>Règle 3, σ + × = ⋈ :</b> σ<sub>p</sub>(R × S) = R ⋈<sub>p</sub> S. Les conditions d'égalité restantes transforment les produits cartésiens en <b>jointures</b>.`},
+    {els:T(s4),msg:`<b>Règle 4, pousser π vers le bas :</b> on ne garde que les colonnes utiles plus haut (pour les jointures et le résultat). Les tuples qui montent sont plus petits.`}]);
+}
+
+/* ---------- Q4 (b) i : graphe de précédence ---------- */
+{
+  const w=mk('a-q4g',760,330);
+  const P={1:[380,70],2:[610,240],3:[150,240]};
+  const H=()=>({h:tx(20,300,'H1 : r1(a), r2(b), w3(a), w1(b), w2(b), w3(c), w1(c), r2(a)','b',720)});
+  const steps=[['r1(a) &lt; w3(a) : arête <b>T1 → T3</b>.',[1,3]],['w3(a) &lt; r2(a) : arête <b>T3 → T2</b>.',[3,2]],['r2(b) &lt; w1(b) : arête <b>T2 → T1</b>.',[2,1]],['w1(b) &lt; w2(b) : arête <b>T1 → T2</b>. Il y a maintenant un <b class="wr">cycle</b> T1 → T2 → T1.',[1,2]],['w3(c) &lt; w1(c) : arête <b>T3 → T1</b>. Un 2ᵉ cycle : T1 → T3 → T1.',[3,1]]];
+  const S=[],ed=[];S.push({els:graph(P,[],H()),msg:`Un nœud par transaction. On parcourt les 5 paires en conflit de H1.`});
+  const cyc=e=>ed.some(f=>f[0]==e[1]&&f[1]==e[0]);
+  steps.forEach(([m,e])=>{ed.push([e[0],e[1],'g']);ed.forEach(f=>{if(cyc(f))f[2]='r'});S.push({els:graph(P,ed.map(f=>[...f]),H()),msg:m})});
+  S.push({els:graph(P,ed.map(f=>[...f]),Object.assign(H(),{r:tx(500,80,'Cycles → non sérialisable','r',240)})),msg:`Le graphe a des <b class="wr">cycles</b> : H1 <b>n'est pas sérialisable par conflits</b>.`});
+  w.load(S);
+}
+
+/* ---------- Q4 (b) ii : deux échanges ---------- */
+{
+  const w=mk('a-q4s',760,350);
+  const O={a:['r1(a)',1],b:['r2(b)',2],c:['w3(a)',3],d:['w1(b)',1],e:['w2(b)',2],f:['w3(c)',3],g:['w1(c)',1],h:['r2(a)',2]};
+  const P={1:[220,215],3:[380,300],2:[540,215]};
+  function els(order,hl,edges,serial,lab){const E={};E.l=tx(10,26,lab||'H1','b',50);
+    order.forEach((k,i)=>{E[k]=chip(60+i*86,20,80,32,O[k][0],(hl||[]).includes(k)?'rd':'t'+O[k][1])});
+    if(serial){E.sl=tx(10,96,'Série','g',50);serial.forEach((k,i)=>{E['S'+k]=chip(60+i*86,90,80,32,O[k][0],'hit',[60+order.indexOf(k)*86,20])})}
+    Object.assign(E,graph(P,edges));return E}
+  const H1=['a','b','c','d','e','f','g','h'],H1b=['a','d','c','b','e','f','g','h'],H1c=['a','d','c','b','e','g','f','h'];
+  const E0=[[1,3,''],[3,2,''],[2,1,'r'],[1,2,'r'],[3,1,'r']],E1=[[1,3,'r'],[3,2,''],[1,2,''],[3,1,'r']],E2=[[1,3,'g'],[3,2,'g'],[1,2,'g']];
+  w.load([
+    {els:els(H1,[],E0),msg:`H1 et son graphe : deux cycles (T1 ↔ T2 et T1 ↔ T3). Il faut inverser une paire en conflit dans chaque cycle.`},
+    {els:els(H1,['b','d'],E0),msg:`<b>1ᵉʳ échange :</b> r2(b) et w1(b), qui créent T2 → T1. On peut mettre w1(b) avant r2(b) : l'ordre interne de T1 (r1(a), w1(b), w1(c)) et de T2 (r2(b), w2(b), r2(a)) reste correct.`},
+    {els:els(H1b,['b','d'],E1),msg:`Maintenant w1(b) &lt; r2(b) : l'arête devient T1 → T2. Le cycle T1 ↔ T2 a disparu, mais T1 ↔ T3 reste.`},
+    {els:els(H1b,['f','g'],E1),msg:`<b>2ᵉ échange :</b> w3(c) et w1(c), qui créent T3 → T1. On met w1(c) avant w3(c) (w3(a) reste avant w3(c) dans T3).`},
+    {els:els(H1c,['f','g'],E2,null,"H1'"),msg:`Maintenant w1(c) &lt; w3(c) : T1 → T3. Arêtes : T1 → T3, T3 → T2, T1 → T2. <b class="ok">Plus de cycle</b> : sérialisable.`},
+    {els:els(H1c,[],E2,['a','d','g','c','f','b','e','h'],"H1'"),msg:`Tri topologique : <b>T1 ; T3 ; T2</b>. L'historique en série équivalent par conflits est r1(a), w1(b), w1(c), w3(a), w3(c), r2(b), w2(b), r2(a).`}]);
+}
+
+/* ---------- Q4 (c) : interblocage ---------- */
+{
+  const w=mk('a-q4d',760,380);
+  const L=(c,t,m,p,cls)=>({c,t,cls:cls||'lk',msg:m,panel:p});
+  const st=(x,y,z,extra)=>[['X',x,''],['Y',y,''],['Z',z,''],...(extra||[])];
+  w.load(schedSteps(['T1','T2'],'Verrous',{msg:`2PL strict : les verrous exclusifs sont gardés jusqu'au commit.`,panel:st('libre','libre','libre')},[
+    L(1,'lock-X(Z)','T2 commence : verrou <b>exclusif</b> sur Z (elle va l\'écrire).',st('libre','libre','X · T2')),L(1,'read(Z)','T2 lit Z.',null,'rd'),
+    L(0,'lock-S(X)','T1 prend un verrou partagé sur X.',st('S · T1','libre','X · T2')),L(0,'read(X)','T1 lit X.',null,'rd'),
+    L(0,'lock-X(Y)','T1 prend un verrou <b>exclusif</b> sur Y (elle va l\'écrire).',st('S · T1','X · T1','X · T2')),L(0,'read(Y)','T1 lit Y.',null,'rd'),
+    L(1,'lock-S(X)','T2 prend aussi un verrou partagé sur X : compatible avec celui de T1.',st('S · T1, T2','X · T1','X · T2')),L(1,'read(X)','T2 lit X.',null,'rd'),
+    L(0,'lock-S(Z) → attend','T1 veut lire Z, mais T2 a un verrou X : <b class="wr">T1 attend T2</b>.',st('S · T1, T2','X · T1','X · T2',[['T1','attend T2','bad']]),'bad'),
+    L(1,'lock-S(Y) → attend','T2 veut lire Y, mais T1 a un verrou X : <b class="wr">T2 attend T1</b>.',st('S · T1, T2','X · T1','X · T2',[['T1','attend T2','bad'],['T2','attend T1','bad']]),'bad')],
+    {msg:`<b class="wr">Interblocage</b> : chacune attend l'autre, et en 2PL strict aucune ne libère son verrou exclusif avant le commit. Le système doit annuler l'une des deux.`}));
+}
+
+/* ---------- Q5 : récupération ---------- */
+{
+  const w=mk('a-q5',760,510);
+  const LOG=['T1,Start','T1,A,100,11','T2,Start','T2,B,65,34','T1,C,30,31','T2,D,40,42','T2,Commit','T4,Start','T4,D,42,50','T4,B,34,28','T1,E,190,15','T4,Abort','T3,Start','T3,D,42,4'];
+  const K=['A','B','C','D','E'],RH=26;
+  function els(o){const E={},LX=360,LY=i=>30+i*RH;
+    E.db=box(10,20,240,K.length*32+44,'disk');E.dt=tx(20,24,'Disque','bl');
+    K.forEach((k,i)=>{E['v'+k]=chip(22,52+i*32,216,26,k+' : '+o.v[k],(o.vc||{})[k]||'')});
+    E.ub=box(10,240,240,90,'mem');E.ut=tx(20,244,'U : actives à la panne','r',220);
+    o.U.forEach((t,i)=>{E['u'+t]=chip(22+i*52,274,46,28,t,'')});
+    E.lb=box(LX-10,20,310,(LOG.length+1+(o.extra||[]).length)*RH+30,'disk');E.lt=tx(LX,24,'Journal','bl');
+    [...LOG,...(o.extra||[])].forEach((l,i)=>{E['L'+i]=chip(LX,LY(i>=LOG.length?i+1:i)+18,250,22,'&lt;'+l+'&gt;',i==o.cur?'rd':(i>=LOG.length?'new':((o.dim||[]).includes(i)?'dim':'')))});
+    if(o.cur!=null)E.p=chip(LX+256,LY(o.cur)+16,34,26,o.back?'↑':'↓','ptr');
+    E.cr=box(LX,LY(LOG.length)+16,250,24,'crash','⚡ panne ici');
+    if(o.phase)E.ph=tx(10,350,o.phase,'b',320);
+    return E}
+  const S=[];let v={A:'?',B:'?',C:'?',D:'?',E:'?'},U=[];const P1='Phase REDO (vers l\'avant)',P2='Phase UNDO (vers l\'arrière)';
+  S.push({els:els({v,U}),msg:`On ne connaît pas les valeurs sur le disque au moment de la panne : la réexécution va les réécrire.`});
+  const set=(k,x)=>{v[k]=x;return k};
+  const redo=[[()=>U.push('T1'),'T1 entre dans U.'],[()=>set('A',11),'A = 11.'],[()=>U.push('T2'),'T2 entre dans U.'],[()=>set('B',34),'B = 34.'],[()=>set('C',31),'C = 31.'],[()=>set('D',42),'D = 42.'],
+    [()=>{U=U.filter(t=>t!='T2')},'&lt;T2,Commit&gt; : T2 sort de U.'],[()=>U.push('T4'),'T4 entre dans U.'],[()=>set('D',50),'D = 50.'],[()=>set('B',28),'B = 28.'],[()=>set('E',15),'E = 15.'],
+    [()=>{U=U.filter(t=>t!='T4');v.D=42;v.B=34;return['D','B']},'&lt;T4,Abort&gt; : T4 avait été annulée avant la panne, ses effets sont défaits (D = 42, B = 34). T4 sort de U.'],
+    [()=>U.push('T3'),'T3 entre dans U.'],[()=>set('D',4),'D = 4. Fin du journal.']];
+  redo.forEach(([f,m],i)=>{const k=f();const vc={};(Array.isArray(k)?k:typeof k=='string'?[k]:[]).forEach(x=>vc[x]='new');S.push({els:els({v:{...v},U:[...U],cur:i,vc,phase:P1}),msg:m})});
+  S.push({els:els({v:{...v},U:[...U],phase:'Après REDO : A=11, B=34, C=31, D=4, E=15'}),msg:`Fin du REDO. U = {T1, T3} : <b>T1 et T3</b> étaient en cours à la panne. Il faut les annuler.`});
+  const ex=[];
+  v.D=42;S.push({els:els({v:{...v},U:[...U],cur:13,back:1,vc:{D:'new'},phase:P2}),msg:`&lt;T3,D,42,4&gt; : T3 est dans U, donc D reprend l'ancienne valeur <b>42</b>.`});
+  ex.push('T3,Abort');U=U.filter(t=>t!='T3');S.push({els:els({v:{...v},U:[...U],cur:12,back:1,extra:[...ex],phase:P2}),msg:`&lt;T3,Start&gt; : T3 est entièrement annulée, on écrit <b>&lt;T3,Abort&gt;</b>. (&lt;T4,Abort&gt; et les enregistrements de T4 sont ignorés : T4 n'est pas dans U.)`});
+  v.E=190;S.push({els:els({v:{...v},U:[...U],cur:10,back:1,extra:[...ex],vc:{E:'new'},dim:[11,9,8,7],phase:P2}),msg:`&lt;T1,E,190,15&gt; : E reprend <b>190</b>.`});
+  v.C=30;S.push({els:els({v:{...v},U:[...U],cur:4,back:1,extra:[...ex],vc:{C:'new'},dim:[11,9,8,7,6,5],phase:P2}),msg:`On saute T4 et T2 (pas dans U). &lt;T1,C,30,31&gt; : C reprend <b>30</b>.`});
+  v.A=100;S.push({els:els({v:{...v},U:[...U],cur:1,back:1,extra:[...ex],vc:{A:'new'},dim:[11,9,8,7,6,5,3,2],phase:P2}),msg:`&lt;T1,A,100,11&gt; : A reprend <b>100</b>.`});
+  ex.push('T1,Abort');U=[];S.push({els:els({v:{...v},U,cur:0,back:1,extra:[...ex],phase:P2}),msg:`&lt;T1,Start&gt; : on écrit <b>&lt;T1,Abort&gt;</b>. U est vide : fini.`});
+  S.push({els:els({v:{...v},U,extra:[...ex],vc:{A:'ok',B:'ok',C:'ok',D:'ok',E:'ok'},phase:'Valeurs finales'}),msg:`Final : <b>A = 100, B = 34, C = 30, D = 42, E = 190</b>. Seule T2 (validée) garde ses effets (B = 34, D = 42). Ajouts au journal : &lt;T3,Abort&gt;, puis &lt;T1,Abort&gt;.`});
+  w.load(S);
+}
+
+}
+</script>
+</body>
+</html>

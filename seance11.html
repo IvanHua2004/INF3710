@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>INF3710 Séance 11 – Optimisation des requêtes</title>
+<meta name="claude:search" content="Notes animées de la séance 11 de bases de données sur l'optimisation des requêtes : rappel des opérateurs relationnels, plans logiques et physiques, optimisation basée sur les coûts, mauvais choix dû à une mauvaise estimation, optimiseur de jointures par programmation dynamique, estimation de cardinalité et transformations par règles. Chaque exemple des diapos est une animation pas à pas.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#e6e9ee);--mute:light-dark(#5a6070,#9aa2b1);--line:light-dark(#cfd4dc,#2f3642);--card:light-dark(#f5f6f8,#171b22);--rd:light-dark(#0b4f8a,#5aa6ea);--wr:light-dark(#c1121f,#ff5a5f);--rdt:light-dark(#e3eef8,#132a40);--wrt:light-dark(#fbe5e6,#3a1519);--hit:#ffe27a;--ok:light-dark(#1d7a3a,#5cc77d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Literata,Georgia,serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+main{max-width:980px;margin:0 auto;padding:0 18px 90px}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:40px 0 12px}
+h2{font-size:27px;line-height:1.15;margin:60px 0 8px;padding-top:18px;border-top:2px solid var(--ink)}
+h3{font-size:19px;margin:26px 0 6px}
+p,li{max-width:70ch}.mute{color:var(--mute)}
+code{font-family:ui-monospace,Menlo,monospace;font-size:.86em;background:var(--card);padding:1px 5px;border-radius:4px}
+pre{font-family:ui-monospace,Menlo,monospace;font-size:14px;line-height:1.5;background:var(--card);padding:12px 14px;border-radius:8px;overflow-x:auto}
+.rd{color:var(--rd);font-weight:600}.wr{color:var(--wr);font-weight:600}.ok{color:var(--ok);font-weight:600}
+html{scroll-padding-top:16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.lead{font-size:20px;max-width:62ch}
+.rule{background:var(--card);border-left:4px solid var(--wr);padding:14px 18px;margin:18px 0;border-radius:0 8px 8px 0}
+.part{font-size:15px;color:var(--wr);font-weight:700;margin:56px 0 -40px}
+.toc{display:grid;gap:4px;margin:14px 0 0;padding:0;list-style:none;font-size:15px}.toc a{color:var(--rd)}
+.toc b{display:block;margin-top:8px;font-size:16px}
+</style>
+</head>
+<body>
+<main>
+<h1>INF3710 · Séance 11<br>Optimisation des requêtes</h1>
+<p class="lead">Pour une même requête, il existe <b>beaucoup de plans</b> équivalents. L'optimiseur doit en choisir un <b>raisonnablement bon</b>. Pour ça, il estime le <b>coût</b> de chaque plan, ce qui demande d'estimer la <b>cardinalité</b> (le nombre de tuples) de chaque étape.</p>
+<div class="rule">Dans les animations : <span class="rd">bleu = ce qu'on regarde</span>, <span class="wr">rouge = changement ou problème</span>, <mark style="background:var(--hit)">jaune = résultat</mark>. Utilise <b>Suivant</b> ou <b>Lecture auto</b>.</div>
+<ul class="toc">
+<li><a href="#ops">Rappel : opérateurs relationnels</a> · <a href="#obj">I. Objectif</a> · <a href="#cout">II. Coûts</a> · <a href="#pd">III. Programmation dynamique</a> · <a href="#card">IV. Estimation de cardinalité</a> · <a href="#regles">V. Règles</a> · <a href="#fin">VI. Remarques finales</a></li>
+</ul>
+<style>
+.anim{border:1.5px solid var(--line);border-radius:12px;padding:14px;margin:16px 0 24px}
+.anim h4{margin:0 0 10px;font-size:16px}
+.qs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border-radius:8px;border:1.5px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:3px solid var(--rd);outline-offset:2px}
+button:disabled{opacity:.35;cursor:default}
+button.on{background:var(--ink);color:var(--bg)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.io{margin-left:auto;font-size:15px;border:1.5px solid var(--wr);color:var(--wr);border-radius:8px;padding:6px 12px;white-space:nowrap}
+.io b{font-size:20px}
+.pos{font-size:13px;color:var(--mute)}
+.msg{min-height:56px;margin:10px 0 0;padding:10px 12px;background:var(--card);border-radius:8px;max-width:none}
+.stage{position:relative;width:100%;overflow:hidden}
+.sc{position:absolute;left:0;top:0;transform-origin:0 0}
+.el{position:absolute;left:0;top:0;transition:transform .75s cubic-bezier(.45,0,.2,1),width .75s cubic-bezier(.45,0,.2,1),height .75s cubic-bezier(.45,0,.2,1),opacity .5s,background-color .35s,border-color .35s,color .35s,box-shadow .35s}
+.box{border:1.5px solid var(--ink);border-radius:8px;background:var(--bg);z-index:1}
+.box.read{border-color:var(--rd);background:var(--rdt);box-shadow:0 0 0 2px var(--rd)}
+.box.write{border-color:var(--wr);background:var(--wrt);box-shadow:0 0 0 2px var(--wr)}
+.box.area{border:1.5px dashed var(--line);background:transparent;z-index:0}
+.box.mem{border:1.5px dashed var(--wr);background:transparent;z-index:0}
+.box.disk{border:1.5px dashed var(--rd);background:transparent;z-index:0;border-radius:14px}
+.box.op{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-size:13px;line-height:1.2;border-radius:22px;padding:2px 8px}
+.box.op b{display:block;font-size:14px}
+.box.tmp{border:1.5px dashed var(--wr);background:transparent;z-index:0}
+.box.cell{border:1px solid var(--ink);border-radius:0;background:transparent;z-index:0}
+.box.fill{background:var(--ink)}
+.box.part{border-color:var(--ok)}
+.box.frame{border-radius:4px}
+.chip{display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:5px;background:var(--bg);font-size:14px;z-index:2;white-space:nowrap;overflow:hidden;padding:0 6px}
+.chip.hit{background:var(--hit);color:#10131a;font-weight:700;border-color:#c9a300}
+.chip.new{border:2px solid var(--wr);font-weight:700}
+.chip.del{color:var(--wr);text-decoration:line-through;text-decoration-thickness:2px;border-color:var(--wr)}
+.chip.rd{border:2px solid var(--rd);background:var(--rdt)}
+.chip.ptr{border:0;background:transparent;color:var(--rd);font-size:22px;padding:0}
+.chip.dim{color:var(--mute);border-style:dashed;background:transparent}
+.chip .cur{color:var(--wr);font-weight:700}
+.tx{font-size:13px;color:var(--mute);white-space:nowrap;z-index:3}
+.tx.b{color:var(--ink);font-weight:600;font-size:14px}
+.tx.r{color:var(--wr);font-weight:700}
+.tx.g{color:var(--ok);font-weight:700}
+.tx.bl{color:var(--rd);font-weight:700}
+.ln{height:0;border-top:1.5px solid currentColor;color:var(--mute);transform-origin:0 0;z-index:0}
+.ln::after{content:"";position:absolute;right:-1px;top:-5.5px;border-left:9px solid currentColor;border-top:4.5px solid transparent;border-bottom:4.5px solid transparent}
+.ln.on{color:var(--ok);border-top-width:3px}.ln.on::after{top:-7px}
+.ln.no::after{display:none}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:14px;margin:12px 0}
+.card{background:var(--card);border-radius:10px;padding:14px 16px;font-size:16px}
+.card h3{margin:0 0 6px;font-size:17px}
+.card ul{margin:0;padding-left:18px}
+.form{display:block;text-align:center;font-size:19px;margin:12px 0;padding:10px;background:var(--card);border-radius:8px}
+details{background:var(--card);border-radius:8px;padding:10px 14px;margin:10px 0}
+summary{cursor:pointer;font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:10px 0}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}
+</style>
+<style>
+.box.vl{border:0;background:var(--wr);border-radius:0}
+.box.node{border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:17px}
+.box.node.t4,.box.node.read{border-color:var(--rd);background:var(--rdt)}
+.box.crash{border:0;background:transparent;color:var(--wr);font-weight:700;font-size:18px;display:flex;align-items:center}
+.box.grp{border:2px solid var(--ok);border-top:0;border-radius:0 0 10px 10px;background:transparent;z-index:0}
+.box.grp.red{border-color:var(--wr)}
+.chip.lk{color:var(--rd);border-style:dashed}
+.chip.bad{background:var(--wrt);border:2px solid var(--wr);color:var(--wr);font-weight:700}
+.chip.ok{border:2px solid var(--ok);color:var(--ok);font-weight:700}
+.chip.t1{color:var(--wr);font-weight:700}.chip.t2{color:var(--rd);font-weight:700}
+.chip.code{justify-content:flex-start;font-family:ui-monospace,Menlo,monospace;font-size:13px;border-color:transparent;background:transparent}
+.chip.code.rd{background:var(--rdt);border:2px solid var(--rd)}
+.chip.dim{color:var(--mute);border-style:dashed;background:transparent}
+.ln.r{color:var(--wr);border-top-width:2.5px}
+.ln.b{color:var(--rd);border-top-width:2.5px}
+.ln.g{color:var(--ok);border-top-width:2.5px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:10px 0}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}
+th{font-size:14px}
+td.n{color:var(--ok);font-weight:600}td.y{color:var(--wr);font-weight:600}
+.scroll{overflow-x:auto}
+</style>
+<style>
+.box.op.sel{border-color:var(--rd);background:var(--rdt);box-shadow:0 0 0 2px var(--rd)}
+.box.op.chg{border-color:var(--wr);background:var(--wrt);box-shadow:0 0 0 2px var(--wr)}
+.box.op.win{border-color:var(--ok);box-shadow:0 0 0 2px var(--ok)}
+.box.cell{border:1.5px solid var(--ink);border-radius:8px;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:14px;line-height:1.25}
+.box.cell.rd{border-color:var(--rd);background:var(--rdt);box-shadow:0 0 0 2px var(--rd)}
+.box.cell.ok{border-color:var(--ok);box-shadow:0 0 0 2px var(--ok)}
+.tx.card{font-size:15px;color:var(--wr);font-weight:700}
+.tx.card2{font-size:15px;color:var(--ok);font-weight:700}
+.ln.up{color:var(--ok)}
+.f{font-style:italic}
+.ops{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:8px 18px;margin:12px 0;font-size:16px}
+.ops div{background:var(--card);border-radius:8px;padding:8px 12px}
+</style>
+
+<h2 id="ops">Rappel : les opérateurs relationnels</h2>
+<p>L'algèbre relationnelle est un langage pour interroger des données avec des <b>opérateurs</b>. Ces opérateurs sont <b>logiques</b> (ce qu'on veut), pas physiques (l'algorithme utilisé). Un opérateur prend une ou deux relations et en produit une ; on les <b>compose</b> pour faire des requêtes complexes.</p>
+<div class="ops">
+<div><b>σ<sub>c</sub> R</b> · sélection : les tuples qui satisfont c</div>
+<div><b>π<sub>A</sub> R</b> · projection : seulement les attributs A</div>
+<div><b>R × S</b> · produit cartésien : toutes les paires (commutatif)</div>
+<div><b>R ∪ S</b> · union (même schéma, sans doublons)</div>
+<div><b>R − S</b> · différence : dans R mais pas dans S</div>
+<div><b>ρ<sub>S(A→A')</sub> R</b> · renommage de la relation ou des attributs</div>
+<div><b>R ⋈<sub>c</sub> S</b> · jointure = σ<sub>c</sub>(R × S), « jointure thêta »</div>
+<div><b>R ⋈ S</b> · jointure naturelle : égalité sur les attributs de même nom, une seule copie de chaque</div>
+<div><b>R ∩ S</b> · intersection = R − (R − S) = S − (S − R) = R ⋈ S</div>
+</div>
+<p>Les exemples utilisent la base <b>Utilisateur</b>(uid, nom, âge, pop), <b>Groupe</b>(gid, nom), <b>Membre</b>(uid, gid) et <b>Suit</b>(uid1, uid2).</p>
+<div class="anim" id="a-ops"><h4>Chaque opérateur sur un petit exemple</h4>
+<div class="qs"><button data-q="sel" class="on">σ</button><button data-q="proj">π</button><button data-q="prod">×</button><button data-q="join">⋈</button><button data-q="uni">∪</button><button data-q="diff">−</button><button data-q="inter">∩</button></div>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<p><b>Attention :</b> la condition d'une sélection doit pouvoir s'évaluer <b>tuple par tuple</b>. « Trouver l'utilisateur le plus populaire » avec σ<sub>pop ≥ chaque pop</sub> est <span class="wr">faux</span> : un seul tuple ne suffit pas pour comparer à tous les autres.</p>
+
+<h2 id="obj">I. Objectif de l'optimisation</h2>
+<p>Au bout du compte, c'est un <b>plan physique</b> qui s'exécute. Pour une requête Q, il en existe beaucoup : (1) il y a plusieurs <b>plans logiques</b> équivalents, et (2) chaque plan logique a plusieurs <b>plans physiques</b>.</p>
+<pre>SELECT cid
+FROM Client C
+  JOIN Commande O ON C.cid = O.cid
+  JOIN Produit  P ON O.pid = P.pid
+WHERE P.nom = 'BookA';</pre>
+<div class="anim" id="a-plans"><h4>Plusieurs plans pour la même requête</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<p>« Meilleur » veut souvent dire le plus rapide, ou le moins coûteux. Mais les développeurs de SGBD sont plus modestes : <b>choisir un plan raisonnablement bon, et surtout ne pas en choisir un très mauvais</b>. Dans une étude sur des requêtes avec beaucoup de jointures (Mhedhbi et Salihoglu, VLDB 2019), certains plans prennent une fraction de seconde et d'autres plus de 100 secondes pour la même requête.</p>
+<h3>Aperçu des techniques</h3>
+<ol><li><b>Énumérer</b> un espace de plans logiques L<sub>1</sub>, …, L<sub>k</sub> (souvent tous les ordres de jointure).</li><li>Pour un ou plusieurs L<sub>i</sub>, énumérer (optionnellement) des plans physiques P<sub>i,1</sub>, …, P<sub>i,t</sub>.</li><li><b>Choisir</b> le meilleur.</li></ol>
+<p>Chaque étape peut être <b>basée sur des règles</b>, <b>basée sur le coût</b>, ou <b>hybride</b>. Une approche courante : l'étape 1 basée sur le coût (ou hybride), l'étape 2 basée sur des règles.</p>
+
+<h2 id="cout">II. Optimisation basée sur le coût</h2>
+<p>Inventée avec <b>System R</b> (IBM, années 70, Patricia Selinger). Le principe :</p>
+<ul><li>Donner à chaque plan énuméré un coût : <b>Coût(L<sub>i</sub>) = c<sub>i</sub></b>, l'estimation du système de la qualité du plan. On choisit le plan au <b>coût minimum</b>.</li><li>Le coût se décompose par opérateur : <b>Coût(L<sub>i</sub>) = Σ<sub>j</sub> coût(o<sub>j</sub>)</b>.</li><li>Métriques possibles : nombre d'E/S, nombre de tuples qui passent dans les opérateurs, temps d'exécution de l'algorithme (par exemple |R| · |S| pour une boucle imbriquée), ou une combinaison.</li><li>Pour toute métrique raisonnable, il faut <b>estimer la cardinalité</b> (le nombre de tuples) que chaque opérateur traite. C'est le <b>problème (notoire) de l'estimation de la cardinalité</b>.</li></ul>
+<p>Deux composants : (1) la <b>métrique de coût</b>, qui dépend toujours de la cardinalité ; (2) une <b>technique d'estimation de cardinalité</b>. Par exemple, combien de tuples dans σ<sub>nom=BookA</sub>(Produit) ? dans Produit ⋈ Commande ? dans σ<sub>nom=BookA</sub>(Produit ⋈ Commande ⋈ Client) ?</p>
+<div class="anim" id="a-bad"><h4>Exemple de mauvais choix : σ<sub>p1</sub>(R1) ⋈ R2 ⋈ R3</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+
+<h2 id="pd">III. Optimiseur de jointures par programmation dynamique</h2>
+<p>On considère une requête <b>de jointures seulement</b> : Q = R<sub>1</sub> ⋈ R<sub>2</sub> ⋈ … ⋈ R<sub>n</sub> (<code>SELECT * FROM R1 NATURAL JOIN R2 … NATURAL JOIN Rn</code>). Elle n'est pas forcément en chaîne : par exemple R1(A, B) ⋈ R2(B, C) ⋈ R3(C, A) ⋈ R4(A, B, C).</p>
+<ul><li><b>Espace de plans :</b> tous les arbres de jointure possibles. En pratique, on évite les plans qui font des <b>produits cartésiens</b>.</li><li><b>Sous-structure optimale :</b> dans le plan optimal L*, la racine sépare Q en X et Q − X. Le sous-arbre de X doit être le <b>meilleur plan pour la sous-requête X</b> (sinon, on le remplacerait par le meilleur et on ferait mieux). Par exemple, si L* contient un sous-arbre pour R1 ⋈ R2 ⋈ R5, ce sous-arbre est le meilleur plan pour R1 ⋈ R2 ⋈ R5.</li><li>Donc on peut utiliser la <b>programmation dynamique</b> : calculer les meilleurs plans des petites sous-requêtes, puis les combiner.</li></ul>
+<pre>Entrée : Q = R1 ⋈ R2 ⋈ … ⋈ Rn       Sortie : plan de jointure optimal
+OptPlans[] : sous-requête → meilleur plan déjà calculé
+pour t = 2 … n                          // taille des sous-requêtes
+  pour chaque Qt ⊆ Q avec t relations   // Opt. 1 : seulement les Qt "connectées"
+    P*Qt = aucun
+    pour chaque séparation X, Qt − X    // Opt. 2 : seulement si X et Qt − X ont des attributs communs
+      PQt = OptPlans[X] ⋈ OptPlans[Qt − X]
+      P*Qt = celui de P*Qt, PQt au coût minimum   // ici on estime la cardinalité de Qt
+    OptPlans[Qt] = P*Qt</pre>
+<h3>Cas particulier : les requêtes en chaîne (A4)</h3>
+<p>Q = R<sub>0</sub>(A<sub>0</sub>, A<sub>1</sub>) ⋈ R<sub>1</sub>(A<sub>1</sub>, A<sub>2</sub>) ⋈ … ⋈ R<sub>n−1</sub>(A<sub>n−1</sub>, A<sub>n</sub>). <b>Opt. 1 :</b> pas besoin des sous-requêtes déconnectées. R<sub>0</sub>(A<sub>0</sub>, A<sub>1</sub>) ⋈ R<sub>2</sub>(A<sub>2</sub>, A<sub>3</sub>) ⋈ R<sub>6</sub>(A<sub>6</sub>, A<sub>7</sub>) n'a <span class="wr">aucun attribut commun</span> (ce serait un produit cartésien), alors que R<sub>1</sub>(A<sub>1</sub>, A<sub>2</sub>) ⋈ R<sub>2</sub>(A<sub>2</sub>, A<sub>3</sub>) ⋈ R<sub>3</sub>(A<sub>3</sub>, A<sub>4</sub>) est <span class="ok">connectée</span>. On n'énumère donc que les jointures <b>consécutives</b> R<sub>i</sub> ⋈ … ⋈ R<sub>j</sub>, avec j − i points de séparation k : (R<sub>i</sub> ⋈ … ⋈ R<sub>k</sub>) et (R<sub>k+1</sub> ⋈ … ⋈ R<sub>j</sub>).</p>
+<div class="anim" id="a-dp"><h4>Simulation sur une chaîne R1 ⋈ R2 ⋈ R3 ⋈ R4 ⋈ R5</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<p class="mute" style="font-size:15px">Les diapos ne donnent pas de valeurs de coût : c*<sub>i,…,j</sub> désigne le coût du meilleur plan pour R<sub>i</sub> ⋈ … ⋈ R<sub>j</sub>. Si l'ordre gauche/droite compte, il faut comparer deux fois plus de plans.</p>
+
+<h2 id="card">IV. Techniques d'estimation de la cardinalité</h2>
+<div class="two">
+<div class="card"><h3>1. Par échantillonnage</h3><p style="margin:0;font-size:16px">Pendant l'optimisation, on échantillonne les relations pour faire une estimation.</p></div>
+<div class="card"><h3>2. Par statistiques (résumés)</h3><ul><li>|R<sub>i</sub>| : la taille de chaque relation</li><li>|π<sub>A</sub>(R<sub>i</sub>)| : le nombre de valeurs distinctes de A</li><li>Histogrammes : la distribution des valeurs de A</li><li>Contraintes connues, par exemple une clé étrangère de R vers S : |R ⋈ S| = |R|</li></ul></div>
+</div>
+<p>Deux hypothèses simplificatrices courantes (faute de mieux) : <b>uniformité</b> et <b>indépendance</b>.</p>
+<div class="scroll"><table>
+<thead><tr><th>Requête</th><th>Estimation</th><th>Exemple</th></tr></thead>
+<tbody>
+<tr><td>σ<sub>A=v</sub> R</td><td>|R| / |π<sub>A</sub> R|<br><small class="mute">valeurs uniformes (optimiste) et v présent dans R (souvent vrai)</small></td><td>|Produit| = 1000, 50 noms distincts : σ<sub>nom=BookA</sub> ≈ 1000 / 50 = <b>20</b></td></tr>
+<tr><td>σ<sub>A=u ∧ B=v</sub> R</td><td>|R| / (|π<sub>A</sub> R| · |π<sub>B</sub> R|)<br><small class="mute">suppose A et B indépendants (faux pour âge et salaire)</small></td><td>4 marchands : σ<sub>nom=BookA ∧ marchand=B&amp;N</sub> ≈ 1000 / (50 · 4) = <b>5</b></td></tr>
+<tr><td>σ<sub>A≠v</sub> R</td><td>|R| · (1 − 1 / |π<sub>A</sub> R|)</td><td>la sélectivité de ¬p est 1 − celle de p</td></tr>
+<tr><td>σ<sub>A=u ∨ B=v</sub> R</td><td>|R| · (1/|π<sub>A</sub>R| + 1/|π<sub>B</sub>R| − 1/(|π<sub>A</sub>R| · |π<sub>B</sub>R|))</td><td>inclusion-exclusion : sans le terme −, les tuples qui satisfont les deux seraient comptés deux fois</td></tr>
+<tr><td>σ<sub>A&gt;u</sub> R, valeurs connues</td><td>|R| · (nb de valeurs &gt; u) / |π<sub>A</sub> R|</td><td>valeurs {1, 2, 3, 4, 5} : σ<sub>A&gt;2</sub> ≈ |R| · 3/5</td></tr>
+<tr><td>σ<sub>A&gt;v</sub> R, valeurs inconnues</td><td>constante magique, par exemple |R| · 1/3<br>ou |R| · (high − v) / (high − low)</td><td>on utilise parfois la 2ᵉ plus grande et la 2ᵉ plus petite valeur : les extrêmes servent souvent à coder des valeurs invalides</td></tr>
+<tr><td>R(A, B) ⋈ S(A, C)</td><td>|R| · |S| / max(|π<sub>A</sub> R|, |π<sub>A</sub> S|)<br><small class="mute">suppose que les valeurs du plus petit domaine sont toutes dans l'autre (souvent vrai pour les clés étrangères)</small></td><td>voir l'animation</td></tr>
+</tbody></table></div>
+<div class="anim" id="a-ej"><h4>Équi-jointure : |R| = 4, |S| = 4, π<sub>A</sub>R = {a1}, π<sub>A</sub>S = {a1, a2}</h4>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+<p>Avec les mêmes idées, on estime aussi la projection, l'élimination des doublons, l'union, la différence et l'agrégation. Les estimations sont <b>très approximatives</b> : pas besoin d'être exact, et surestimer ou sous-estimer de façon <b>cohérente</b> peut être acceptable. Mais une <b>grave sous-estimation</b> peut mener à de très mauvais plans. En pratique, c'est très, très difficile, et très important.</p>
+
+<h2 id="regles">V. Transformations basées sur des règles</h2>
+<p>L'optimiseur par programmation dynamique ne considère que les jointures. Pour les sélections, projections, agrégations…, on les prend en compte avec des <b>règles</b>, régies par des <b>lois algébriques</b>. C'est un grand avantage d'un langage basé sur une algèbre formelle.</p>
+<p>Exemple : <code>SELECT * FROM R1 NATURAL JOIN R2 NATURAL JOIN R3 NATURAL JOIN R4 WHERE R1.A1 = "foo" AND R3.A3 = "bar"</code>. Au lieu d'énumérer des plans pour R1 et R3, on énumère des plans pour les relations plus petites σ<sub>A1=foo</sub>(R1) et σ<sub>A3=bar</sub>(R3) :</p>
+<div class="form" style="background:var(--card);border-radius:8px;padding:10px;text-align:center">σ<sub>A1=foo ∧ A3=bar</sub>(R1 ⋈ R2 ⋈ R3 ⋈ R4) = σ<sub>A1=foo</sub>(R1) ⋈ R2 ⋈ σ<sub>A3=bar</sub>(R3) ⋈ R4</div>
+<p>C'est <b>pousser les sélections vers le bas</b>. Mais avec <b>OU</b> (R1.A1 = "foo" OR R3.A3 = "bar"), on ne peut pas : on applique le prédicat seulement aux sous-requêtes qui contiennent à la fois R1 et R3.</p>
+<h3>Quelques règles</h3>
+<ul><li><b>σ et × ↔ ⋈ :</b> σ<sub>p</sub>(R × S) = R ⋈<sub>p</sub> S. Exemple : σ<sub>Utilisateur.uid=Membre.uid</sub>(Utilisateur × Membre) = Utilisateur ⋈ Membre.</li><li><b>Fusionner/scinder les σ :</b> σ<sub>p1</sub>(σ<sub>p2</sub> R) = σ<sub>p1 ∧ p2</sub> R.</li><li><b>Fusionner/scinder les π :</b> π<sub>L1</sub>(π<sub>L2</sub> R) = π<sub>L1</sub> R si L1 ⊆ L2. Exemple : π<sub>âge</sub>(π<sub>âge,pop</sub> Utilisateur) = π<sub>âge</sub> Utilisateur.</li><li><b>Pousser σ vers le bas :</b> σ<sub>p ∧ pr ∧ ps</sub>(R ⋈<sub>p'</sub> S) = (σ<sub>pr</sub> R) ⋈<sub>p ∧ p'</sub> (σ<sub>ps</sub> S), où pr ne touche que R, ps que S, et p touche les deux. <b>Toujours le faire :</b> les sélections coûtent peu et ne peuvent que réduire le nombre de tuples.</li><li><b>Pousser π vers le bas :</b> π<sub>L</sub>(σ<sub>p</sub> R) = π<sub>L</sub>(σ<sub>p</sub>(π<sub>L ∪ L'</sub> R)), où L' sont les colonnes de p qui ne sont pas dans L. Moins important que pousser σ.</li></ul>
+<div class="anim" id="a-rules"><h4>Les règles en notation de plan logique</h4>
+<div class="qs"><button data-q="merge" class="on">Fusionner les σ</button><button data-q="push">Pousser σ vers le bas</button><button data-q="proj">Pousser π vers le bas</button></div>
+<div class="stage"></div><p class="msg"></p>
+<div class="ctl"><button data-a="prev">Précédent</button><button data-a="next">Suivant</button><button data-a="play">Lecture auto</button><button data-a="reset">Recommencer</button><span class="pos"></span><span class="io" hidden>E/S : <b>0</b></span></div></div>
+
+<h2 id="fin">VI. Remarques finales</h2>
+<div class="two">
+<div class="card"><h3>Le cerveau du SGBD</h3><p style="margin:0;font-size:16px">L'optimiseur et l'estimateur de cardinalité. But ultime : choisir un plan raisonnable, c'est-à-dire qui traite <b>peu de tuples</b>.</p></div>
+<div class="card"><h3>La structure de base</h3><p style="margin:0;font-size:16px">Le processeur de requêtes et le stockage : ils font la vraie recherche et le vrai calcul.</p></div>
+</div>
+<ul><li>Le <b>modèle de coût</b> n'est pas très critique : un modèle simple (nombre de tuples) suffit.</li><li>L'<b>estimation de cardinalité</b> est très importante, mais extrêmement difficile : c'est toujours du bricolage avec des hypothèses irréalistes (constantes magiques, uniformité, indépendance…).</li><li><b>Conseil du prof :</b> l'optimiseur est important, mais gardez-le simple. Travaillez très fort sur le processeur de requêtes et le stockage, et optimisez-les sans relâche.</li></ul>
+<p class="mute" style="font-size:14px">Référence des diapos : Leis et al., <i>Query Optimization Through the Looking Glass, and What We Found Running the Join Order Benchmark</i>, VLDBJ 2018.</p>
+</main>
+<script>
+{
+const $=(r,s)=>r.querySelector(s);
+/* ---------- moteur de scène ---------- */
+function Scene(host,W,H){
+  const sc=document.createElement('div');sc.className='sc';host.appendChild(sc);
+  host.style.aspectRatio=W+'/'+H;sc.style.width=W+'px';sc.style.height=H+'px';
+  const fit=()=>{sc.style.transform='scale('+(host.clientWidth/W)+')'};
+  const ro=new ResizeObserver(fit);ro.observe(host);fit();
+  const m=new Map();
+  function tr(e){
+    if(e.t=='ln'){const dx=e.x2-e.x1,dy=e.y2-e.y1;return['translate('+e.x1+'px,'+e.y1+'px) rotate('+(Math.atan2(dy,dx)*180/Math.PI)+'deg)',Math.hypot(dx,dy)]}
+    return['translate('+e.x+'px,'+e.y+'px)',e.w]
+  }
+  return function(els){
+    const seen=new Set();
+    for(const k in els){
+      const e=els[k];seen.add(k);let d=m.get(k),fresh=false;
+      if(d&&d._g){clearTimeout(d._t);d._g=false}
+      if(!d){d=document.createElement('div');sc.appendChild(d);m.set(k,d);fresh=true}
+      d.className='el '+e.t+' '+(e.cls||'');
+      const [t,w]=tr(e);
+      if(e.t!='ln')d.style.height=e.h+'px';
+      if(e.html!=null&&d._h!==e.html){d.innerHTML=e.html;d._h=e.html}
+      if(fresh){d.style.transition='none';d.style.width=w+'px';d.style.transform=e.from?'translate('+e.from[0]+'px,'+e.from[1]+'px)':t;d.style.opacity=0;d.getBoundingClientRect();d.style.transition=''}
+      d.style.width=w+'px';d.style.transform=t;d.style.opacity=e.op==null?1:e.op;
+    }
+    for(const [k,d] of m)if(!seen.has(k)&&!d._g){d._g=true;d.style.opacity=0;d._t=setTimeout(()=>{d.remove();m.delete(k)},600)}
+  }
+}
+const box=(x,y,w,h,cls,html)=>({t:'box',x,y,w,h,cls,html});
+const op=(x,y,w,h,html,cls)=>({t:'box',x,y,w,h,html,cls:'op '+(cls||'')});
+const chip=(x,y,w,h,html,cls,from)=>({t:'chip',x,y,w,h,html:'<span>'+html+'</span>',cls,from});
+const tx=(x,y,html,cls,w)=>({t:'tx',x,y,w:w||220,h:20,html,cls});
+const ln=(x1,y1,x2,y2,cls)=>({t:'ln',x1,y1,x2,y2,cls});
+function mk(id,W,H){
+  const root=document.getElementById(id),scene=Scene($(root,'.stage'),W,H),w={steps:[],i:0,t:null};
+  const play=$(root,'[data-a=play]');
+  function stop(){clearInterval(w.t);w.t=null;play.textContent='Lecture auto'}
+  function show(){const s=w.steps[w.i];scene(s.els);$(root,'.io b').textContent=s.io==null?'–':s.io;$(root,'.msg').innerHTML=s.msg;$(root,'.pos').textContent='Étape '+(w.i+1)+'/'+w.steps.length;$(root,'[data-a=prev]').disabled=w.i==0;$(root,'[data-a=next]').disabled=w.i==w.steps.length-1}
+  w.load=st=>{stop();w.steps=st;w.i=0;show()};
+  root.addEventListener('click',e=>{
+    const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.q){root.querySelectorAll('[data-q]').forEach(x=>x.classList.toggle('on',x==b));w.onq(b.dataset.q);return}
+    const a=b.dataset.a;
+    if(a=='prev'&&w.i>0){stop();w.i--;show()}
+    if(a=='next'&&w.i<w.steps.length-1){stop();w.i++;show()}
+    if(a=='reset'){stop();w.i=0;show()}
+    if(a=='play'){if(w.t){stop();return}if(w.i==w.steps.length-1){w.i=0;show()}play.textContent='Pause';w.t=setInterval(()=>{if(w.i<w.steps.length-1){w.i++;show()}else stop()},1700)}
+  });
+  return w;
+}
+
+
+/* ---------- arbre de plan générique ---------- */
+function tree(root,X0,X1,Y0,DY,W,pre){
+  const E={},H=40;
+  const leaves=n=>n.k&&n.k.length?n.k.reduce((s,c)=>s+leaves(c),0):1;
+  function place(n,x0,x1,d){const y=Y0+d*DY;let cx;
+    if(n.k&&n.k.length){const tot=leaves(n);let acc=x0;const cs=n.k.map(c=>{const w=(x1-x0)*leaves(c)/tot;const r=place(c,acc,acc+w,d+1);acc+=w;return r});
+      cx=(cs[0]+cs[cs.length-1])/2;n.k.forEach((c,i)=>{E[(pre||'')+'e'+n.id+c.id]=ln(cs[i],y+DY,cx,y+H+1,'')})}
+    else cx=(x0+x1)/2;
+    const w=n.w||W;E[(pre||'')+n.id]=op(cx-w/2,y,w,H,n.h.includes('<b>')?n.h:'<span>'+n.h+'</span>',n.c||'');if(n.from)E[(pre||'')+n.id].from=n.from;
+    if(n.card!=null)E[(pre||'')+'c'+n.id]=tx(cx+22,y+H+2,n.card,n.cc||'card',90);
+    return cx}
+  place(root,X0,X1,0);return E;
+}
+
+/* ---------- opérateurs relationnels ---------- */
+{
+  const w=mk('a-ops',760,330);
+  const U=[['112','Donatello','16','0.9'],['374','Michelangelo','16','0.2'],['937','Leonardo','18','0.7'],['215','Raphael','18','0.3']];
+  const U3=[['937','Leonardo','18','0.7'],['215','Raphael','16','0.3'],['112','Donatello','17','0.9']];
+  const M=[['937','kbs'],['374','nun'],['112','dpl']];
+  const A=[['123','abc'],['456','def']],B=[['123','abc'],['789','ghi']];
+  const RW=s=>s.join(' · ');
+  function tab(E,key,x,title,rows,cls,w){E[key+'t']=tx(x,10,title,'b',w||220);rows.forEach((r,i)=>{E[key+i]=chip(x,38+i*32,w||210,26,RW(r),(cls&&cls[i])||'')})}
+  function out(E,rows,from,w,x){E.ot=tx(x||520,10,'Résultat','r',220);rows.forEach((r,i)=>{E['o'+i]=chip(x||520,38+i*32,w||230,26,RW(r),'hit',from&&from[i])})}
+  const runs={
+    sel(){const S=[];let E={};tab(E,'u',20,'Utilisateur (uid · nom · âge · pop)',U,null,260);E.q=tx(300,90,'σ<sub>pop ≥ 0.9 ∧ (âge &lt; 10 ∨ âge &gt; 12)</sub>','r',220);
+      S.push({els:E,msg:`Sélection : les utilisateurs avec une popularité d'au moins 0.9 <b>et</b> un âge &lt; 10 ou &gt; 12. On évalue la condition <b>tuple par tuple</b>.`});
+      E={};tab(E,'u',20,'Utilisateur (uid · nom · âge · pop)',U,['rd','dim','dim','dim'],260);E.q=tx(300,90,'σ<sub>pop ≥ 0.9 ∧ (âge &lt; 10 ∨ âge &gt; 12)</sub>','r',220);
+      S.push({els:E,msg:`Seul Donatello (pop 0.9, âge 16 &gt; 12) satisfait la condition.`});
+      E=Object.assign({},E);out(E,[U[0]],[[20,38]],260,490);S.push({els:E,msg:`Le résultat garde <b>tous les attributs</b> des tuples choisis.`});return S},
+    proj(){const S=[];let E={};tab(E,'u',20,'Utilisateur (uid · nom · âge · pop)',U,null,260);E.q=tx(310,90,'π<sub>uid, nom</sub>','r',140);
+      S.push({els:E,msg:`Projection : les identifiants et les noms de tous les utilisateurs.`});
+      E=Object.assign({},E);out(E,U.map(r=>r.slice(0,2)),U.map((r,i)=>[20,38+i*32]),200,520);S.push({els:E,msg:`Les « mêmes » tuples, mais seulement les attributs uid et nom.`});return S},
+    prod(){const S=[];let E={};tab(E,'u',10,'Utilisateur',U3.slice(0,2),null,190);tab(E,'m',220,'Membre (uid · gid)',M,null,130);
+      S.push({els:E,msg:`Produit cartésien : chaque tuple de R avec chaque tuple de S.`});
+      const rows=[];U3.slice(0,2).forEach(u=>M.forEach(m=>rows.push([...u,...m])));
+      E=Object.assign({},E);E.ot=tx(380,10,'Utilisateur × Membre','r',300);rows.forEach((r,i)=>{E['o'+i]=chip(380,38+i*32,370,26,RW(r),'hit',[i<3?10:10,i<3?38:70])});
+      S.push({els:E,msg:`2 × 3 = <b>6 tuples</b>. Le produit est <b>commutatif</b> : Membre × Utilisateur donne le même contenu, avec les attributs dans un autre ordre.`});return S},
+    join(){const S=[];let E={};tab(E,'u',10,'Utilisateur',U3,null,190);tab(E,'m',220,'Membre (uid · gid)',M,null,130);E.q=tx(10,150,'Utilisateur ⋈<sub>uid</sub> Membre = σ<sub>uid = uid</sub>(Utilisateur × Membre)','r',360);
+      S.push({els:E,msg:`Jointure : on garde seulement les paires qui satisfont la condition (ici, même uid).`});
+      E={};tab(E,'u',10,'Utilisateur',U3,['rd','dim','rd'],190);tab(E,'m',220,'Membre (uid · gid)',M,['rd','dim','rd'],130);E.q=tx(10,150,'Utilisateur ⋈<sub>uid</sub> Membre = σ<sub>uid = uid</sub>(Utilisateur × Membre)','r',360);
+      S.push({els:E,msg:`937 et 112 apparaissent dans les deux tables.`});
+      E=Object.assign({},E);out(E,[[...U3[0],'kbs'],[...U3[2],'dpl']],[[10,38],[10,102]],250,500);
+      S.push({els:E,msg:`Jointure naturelle : une seule copie de la colonne uid.`});return S},
+    uni(){const S=[];let E={};tab(E,'a',20,'R (uid · gid)',A,null,150);tab(E,'b',220,'S (uid · gid)',B,null,150);E.q=tx(190,52,'∪','r',20);
+      S.push({els:E,msg:`Union : R et S doivent avoir le <b>même schéma</b>.`});
+      E=Object.assign({},E);out(E,[A[0],A[1],B[1]],[[20,38],[20,70],[220,70]],150,480);S.push({els:E,msg:`Tous les tuples de R et de S, <b>sans doublon</b> : 123 abc n'apparaît qu'une fois.`});return S},
+    diff(){const S=[];let E={};tab(E,'a',20,'R',A,['dim','rd'],150);tab(E,'b',220,'S',B,null,150);E.q=tx(190,52,'−','r',20);
+      S.push({els:E,msg:`Différence : les tuples de R qui ne sont <b>pas</b> dans S. 123 abc est dans S, 456 def non.`});
+      E=Object.assign({},E);out(E,[A[1]],[[20,70]],150,480);S.push({els:E,msg:`R − S = {456 def}.`});return S},
+    inter(){const S=[];let E={};tab(E,'a',20,'R',A,['rd','dim'],150);tab(E,'b',220,'S',B,['rd','dim'],150);E.q=tx(190,52,'∩','r',20);
+      S.push({els:E,msg:`Intersection : les tuples à la fois dans R et dans S.`});
+      E=Object.assign({},E);out(E,[A[0]],[[20,38]],150,480);S.push({els:E,msg:`R ∩ S = {123 abc}. C'est un raccourci pour R − (R − S) : on retire de R ce qui n'est pas dans S.`});return S}
+  };
+  w.onq=q=>w.load(runs[q]());w.onq('sel');
+}
+
+/* ---------- plans logiques et physiques ---------- */
+{
+  const w=mk('a-plans',760,400);
+  const N=(id,h,k,c)=>({id,h,k,c});
+  const sc=(id,t,c)=>N(id,'<b>Scan</b>'+t,null,c);
+  const L1=N('pj','<b>Project</b>cid',[N('fi','<b>Filter</b>nom=BookA',[N('ja','<b>JOIN</b>C.cid=O.cid',[N('jb','<b>JOIN</b>P.pid=O.pid',[sc('sp','Produit'),sc('so','Commande')]),sc('sc','Client')])])]);
+  const L2=N('pj','<b>Project</b>cid',[N('fi','<b>Filter</b>nom=BookA',[N('jb','<b>JOIN</b>P.pid=O.pid',[N('ja','<b>JOIN</b>C.cid=O.cid',[sc('so','Commande'),sc('sc','Client')]),sc('sp','Produit')])])]);
+  const L3=N('pj','<b>Project</b>cid',[N('jb','<b>JOIN</b>P.pid=O.pid',[N('ja','<b>JOIN</b>C.cid=O.cid',[sc('so','Commande'),sc('sc','Client')]),N('fi','<b>Filter</b>nom=BookA',[sc('sp','Produit')],'chg')])]);
+  const P11=N('pj','<b>Project</b>cid',[N('fi','<b>Filter</b>nom=BookA',[N('ja','<b>HashJoin</b>C.cid=O.cid',[N('jb','<b>HashJoin</b>P.pid=O.pid',[sc('sp','Produit'),sc('so','Commande')]),sc('sc','Client')],'chg')])]);
+  P11.k[0].k[0].k[0].c='chg';
+  const P12=N('pj','<b>Project</b>cid',[N('fi','<b>Filter</b>nom=BookA',[N('ja','<b>HashJoin</b>C.cid=O.cid',[N('jb','<b>MergeJoin</b>P.pid=O.pid',[N('s1','<b>Sort</b>(pid)',[sc('sp','Produit')],'chg'),N('s2','<b>Sort</b>(pid)',[sc('so','Commande')],'chg')],'chg'),sc('sc','Client')])])]);
+  const T=(r,lab)=>Object.assign(tree(r,20,740,8,64,150),{lab:tx(20,8,lab,'r',160)});
+  w.load([
+    {els:T(L1,'Plan logique L1'),msg:`<b>L1</b> : on joint Produit et Commande, puis Client, puis on filtre et on projette.`},
+    {els:T(L2,'Plan logique L2'),msg:`<b>L2</b> : un autre <b>ordre de jointure</b> (Commande ⋈ Client d'abord). Même résultat.`},
+    {els:T(L3,'Plan logique L3'),msg:`<b>L3</b> : le filtre nom=BookA est <b>poussé</b> juste au-dessus de Produit. Toujours le même résultat.`},
+    {els:T(L1,'Plan logique L1'),msg:`Revenons à L1. Chaque plan logique a <b>plusieurs plans physiques</b>.`},
+    {els:T(P11,'Plan physique P1,1'),msg:`<b>P1,1</b> : chaque JOIN devient un <b>HashJoin</b>.`},
+    {els:T(P12,'Plan physique P1,2'),msg:`<b>P1,2</b> : la jointure Produit-Commande devient un <b>MergeJoin</b>, avec un tri sur pid de chaque côté. Lequel choisir ? C'est le travail de l'optimiseur.`}]);
+}
+
+/* ---------- mauvais choix de l'optimiseur ---------- */
+{
+  const w=mk('a-bad',760,330);
+  const N=(id,h,card,k,c)=>({id,h,card,k,c});
+  function plans(o){
+    const A=N('j2','<b>JOIN</b>',o.a[4],[N('j1','<b>JOIN</b>',o.a[3],[N('s','σ<sub>p1</sub>(R1)',o.a[0]),N('r2','R2',o.a[1])]),N('r3','R3',o.a[2])],o.pickA?'win':'');
+    const B=N('j2','<b>JOIN</b>',o.b[4],[N('j1','<b>JOIN</b>',o.b[3],[N('r2','R2',o.b[1]),N('r3','R3',o.b[2])]),N('s','σ<sub>p1</sub>(R1)',o.b[0])],o.pickB?'win':'');
+    const cc=o.real?'card2':'card';
+    [A,B].forEach(t=>{(function f(n){n.cc=cc;(n.k||[]).forEach(f)})(t)});
+    const E=Object.assign({},tree(A,10,370,50,80,110,'A'),tree(B,390,750,50,80,110,'B'));
+    E.ta=tx(20,8,'Plan A','b',100);E.tb=tx(400,8,'Plan B','b',100);
+    if(o.ca)E.ca=tx(120,8,o.ca,o.real?'card2':'card',260);if(o.cb)E.cb=tx(500,8,o.cb,o.real?'card2':'card',260);
+    E.lg=tx(10,300,o.real?'Valeurs <b>réelles</b>':'Valeurs <b>estimées</b> par le SGBD',o.real?'g':'r',400);
+    return E}
+  const est={a:['1','1M','1K','1','1'],b:['1','1M','1K','1K','1']},real={a:['1M','1M','1K','1M','1K'],b:['1M','1M','1K','1K','1K']},blank={a:['','','','',''],b:['','','','','']};
+  w.load([
+    {els:plans({a:['','1M','1K','',''],b:['','1M','1K','','']}),msg:`Coût d'un opérateur = nombre de tuples d'entrée traités. |R2| = 1M, |R3| = 1K. On suppose que la sortie d'une jointure a la taille de sa plus petite entrée.`},
+    {els:plans({a:['1','1M','1K','',''],b:['1','1M','1K','','']}),msg:`En vrai, σ<sub>p1</sub>(R1) = <b>1M</b> tuples, mais le SGBD l'<b class="wr">estime à 1</b>.`},
+    {els:plans({a:est.a,b:['1','1M','1K','',''],ca:'coût estimé : 1 + 1 = 2'}),msg:`Plan A, estimé : σ ⋈ R2 donne min(1, 1M) = 1, puis ⋈ R3 donne 1. <b>Coût estimé : 2</b> (sans compter les relations de base).`},
+    {els:plans({a:est.a,b:est.b,ca:'coût estimé : 2',cb:'coût estimé : 1K + 1 = 1001'}),msg:`Plan B, estimé : R2 ⋈ R3 donne 1K, puis ⋈ σ donne 1. <b>Coût estimé : 1001</b>.`},
+    {els:plans({a:est.a,b:est.b,ca:'coût estimé : 2',cb:'coût estimé : 1001',pickA:1}),msg:`L'optimiseur choisit le plan au plus petit coût estimé : le <b>plan A</b>.`},
+    {els:plans({a:real.a,b:real.b,real:1,ca:'coût réel : 1M + 1K',cb:'coût réel : 1K + 1K = 2K',pickA:1}),msg:`Mais avec les <b>vraies</b> valeurs : le plan A coûte <b class="wr">1M + 1K</b>, alors que le plan B ne coûte que <b class="ok">2K</b>. Une mauvaise estimation de cardinalité a fait choisir un plan environ 500 fois pire.`}]);
+}
+
+/* ---------- programmation dynamique ---------- */
+{
+  const w=mk('a-dp',760,420);
+  const CW=132,CH=52,cx=(i,t)=>24+(i-1)*144+(t-1)*72,cy=t=>16+(t-1)*64;
+  const name=(i,j)=>i==j?'R'+i:Array.from({length:j-i+1},(_,k)=>'R'+(i+k)).join(' ⋈ ');
+  const cost=(i,j)=>i==j?'|R'+i+'|':'c*<sub>'+Array.from({length:j-i+1},(_,k)=>i+k).join(',')+'</sub>';
+  function els(maxT,hl,win,extra){const E={};
+    for(let t=1;t<=5;t++){E['lt'+t]=tx(cx(1,t)-0,cy(t)-2,'',null,10);
+      for(let i=1;i+t-1<=5;i++){const j=i+t-1,k='c'+i+j;if(t>maxT&&!(extra&&extra.includes(k)))continue;
+        E[k]=box(cx(i,t),cy(t),CW,CH,'cell'+((hl||[]).includes(k)?' rd':'')+(win==k?' ok':''),'<span>'+name(i,j).replace(/ ⋈ /g,'⋈')+'</span><span>'+cost(i,j)+'</span>');E[k].from=[cx(i,t),cy(t)-30]}}
+    E.lg=tx(10,350,'Ligne t = taille des sous-requêtes (1 à 5)','',360);return E}
+  const S=[];
+  S.push({els:els(1),msg:`<b>Taille 1</b> : le meilleur plan pour R<sub>i</sub> est simplement R<sub>i</sub>, coût |R<sub>i</sub>|.`});
+  S.push({els:els(2),msg:`<b>Taille 2</b> : R<sub>i</sub> ⋈ R<sub>i+1</sub>, une seule séparation possible. On garde son coût c*<sub>i,i+1</sub> dans OptPlans.`});
+  S.push({els:els(3),msg:`<b>Taille 3</b> : on combine les plans de taille 1 et 2 déjà calculés.`});
+  S.push({els:null,msg:`<b>Taille 4</b>, par exemple <b>R2 ⋈ R3 ⋈ R4 ⋈ R5</b> : il y a 3 points de séparation à essayer.`});
+  S[S.length-1].els=Object.assign(els(3),{c25:Object.assign(els(4).c25,{cls:'cell rd'})});
+  const s4=[['c22','c35','R2 | R3 ⋈ R4 ⋈ R5'],['c23','c45','R2 ⋈ R3 | R4 ⋈ R5'],['c24','c55','R2 ⋈ R3 ⋈ R4 | R5']];
+  s4.forEach(([a,b,lab],n)=>{const E=Object.assign(els(3,[a,b]),{c25:Object.assign(els(4).c25,{cls:'cell rd'})});E.sp=tx(10,380,'Séparation '+(n+1)+' : '+lab,'r',600);
+    S.push({els:E,msg:`Séparation ${n+1} : <b>${lab}</b>. On prend les meilleurs plans déjà calculés des deux côtés (en bleu) et on les joint.`})});
+  {const E=Object.assign(els(3),{c25:Object.assign(els(4).c25,{cls:'cell ok'})});S.push({els:E,msg:`On garde la séparation au <b>coût minimum</b> : c'est OptPlans[R2 ⋈ R3 ⋈ R4 ⋈ R5].`})}
+  S.push({els:els(4,[],'c25'),msg:`Pareil pour R1 ⋈ R2 ⋈ R3 ⋈ R4.`});
+  S.push({els:els(5,[],'c15'),msg:`<b>Taille 5</b> : 4 séparations, toutes avec des plans déjà dans OptPlans. Le résultat est le <b>plan optimal</b> de la requête. On ne calcule chaque sous-problème qu'une seule fois.`});
+  w.load(S);
+}
+
+/* ---------- équi-jointure ---------- */
+{
+  const w=mk('a-ej',760,220);
+  const R=[['a1','b1'],['a1','b2'],['a1','b3'],['a1','b4']],S2=[['a1','c1'],['a1','c2'],['a2','c3'],['a2','c4']];
+  function base(rc,sc){const E={};E.rt=tx(20,8,'R (A, B)','b');E.st=tx(200,8,'S (A, C)','b');
+    R.forEach((r,i)=>{E['r'+i]=chip(20,36+i*32,130,26,r.join(' · '),(rc&&rc[i])||'')});S2.forEach((r,i)=>{E['s'+i]=chip(200,36+i*32,130,26,r.join(' · '),(sc&&sc[i])||'')});
+    E.f=tx(20,180,'|Q| ≈ |R| · |S| / max(|π<sub>A</sub>R|, |π<sub>A</sub>S|) = 4 · 4 / max(1, 2) = 8','r',460);return E}
+  const St=[];St.push({els:base(),msg:`π<sub>A</sub>R = {a1} (1 valeur), π<sub>A</sub>S = {a1, a2} (2 valeurs). L'estimation donne <b>8</b>.`});
+  const out=[];
+  R.forEach((r,i)=>{const E=base(R.map((x,k)=>k==i?'rd':''),S2.map(s=>s[0]=='a1'?'hit':'dim'));
+    out.push(r[0]+' · '+r[1]+' · c1',r[0]+' · '+r[1]+' · c2');
+    out.forEach((o,k)=>{E['o'+k]=chip(380+(k%2)*190,36+Math.floor(k/2)*32,176,26,o,'hit',k>=out.length-2?[20,36+i*32]:null)});E.ot=tx(380,8,'R ⋈ S','r');
+    St.push({els:E,msg:`${r[0]}·${r[1]} se joint aux <b>2</b> tuples de S avec A = a1.`})});
+  {const E=base();out.forEach((o,k)=>{E['o'+k]=chip(380+(k%2)*190,36+Math.floor(k/2)*32,176,26,o,'hit')});E.ot=tx(380,8,'R ⋈ S : 8 tuples','r');
+   St.push({els:E,msg:`Exactement <b>8</b> : l'estimation est correcte. Avec min(1, 2) au lieu de max, on aurait estimé 16, une <b>surestimation</b>. Intuition : chaque tuple de la table au plus petit domaine se joint à une <b>fraction</b> de l'autre table.`})}
+  w.load(St);
+}
+
+/* ---------- règles de transformation ---------- */
+{
+  const w=mk('a-rules',760,330);
+  const N=(id,h,k,c,extra)=>Object.assign({id,h,k,c},extra||{});
+  function merge(){return[
+    {els:tree(N('top','…',[N('f1','<b>Filter</b>pop &gt; 0.8',[N('f2','<b>Filter</b>âge &gt; 20',[N('u','Utilisateur')])])]),180,580,10,72,170),msg:`Deux filtres l'un au-dessus de l'autre : σ<sub>pop&gt;0.8</sub>(σ<sub>âge&gt;20</sub> Utilisateur).`},
+    {els:tree(N('top','…',[N('f1','<b>Filter</b>pop &gt; 0.8',[N('f2','<b>Filter</b>âge &gt; 20',[N('u','Utilisateur')],'sel')],'sel')]),180,580,10,72,170),msg:`Règle : σ<sub>p1</sub>(σ<sub>p2</sub> R) = σ<sub>p1 ∧ p2</sub> R.`},
+    {els:tree(N('top','…',[N('f1','<b>Filter</b>âge &gt; 20 ∧ pop &gt; 0.8',[N('u','Utilisateur')],'chg',{w:230})]),180,580,10,72,170),msg:`Un seul filtre avec la conjonction. On peut aussi faire l'inverse (scinder) quand c'est utile.`}]}
+  function push(){const pred='<b>Filter</b>U1.nom=U2.nom<br>∧ U1.pop&gt;0.8 ∧ U2.pop&gt;0.8';return[
+    {els:tree(N('top','…',[N('f','<b>Filter</b>U1.nom=U2.nom ∧ U1.pop&gt;0.8 ∧ U2.pop&gt;0.8',[N('j','<b>JOIN</b>U1.uid≠U2.uid',[N('u1','U1'),N('u2','U2')])],'',{w:400})]),100,660,10,80,170),msg:`Un filtre au-dessus d'une jointure de Utilisateur avec lui-même (U1 et U2).`},
+    {els:tree(N('top','…',[N('f','<b>Filter</b>U1.nom=U2.nom ∧ <span class="rd">U1.pop&gt;0.8</span> ∧ <span class="wr">U2.pop&gt;0.8</span>',[N('j','<b>JOIN</b>U1.uid≠U2.uid',[N('u1','U1','','sel'),N('u2','U2','','chg')])],'',{w:400})]),100,660,10,80,170),msg:`U1.pop&gt;0.8 ne touche que U1, U2.pop&gt;0.8 que U2. U1.nom=U2.nom touche les deux : c'est une condition de jointure.`},
+    {els:tree(N('top','…',[N('j','<b>JOIN</b>U1.uid≠U2.uid ∧ U1.nom=U2.nom',[N('p1','<b>Filter</b>U1.pop &gt; 0.8',[N('u1','U1')],'sel',{from:[300,90]}),N('p2','<b>Filter</b>U2.pop &gt; 0.8',[N('u2','U2')],'chg',{from:[300,90]})],'',{w:290})]),100,660,10,80,170),msg:`On <b>pousse</b> chaque morceau vers sa table, et U1.nom=U2.nom rejoint la condition de jointure. Les filtres réduisent les tuples <b>avant</b> la jointure, qui coûte cher : il faut toujours le faire.`}]}
+  function proj(){return[
+    {els:tree(N('pa','<b>Project</b>âge',[N('f','<b>Filter</b>pop &gt; 0.8',[N('u','Utilisateur')])]),180,580,10,72,170),msg:`π<sub>âge</sub>(σ<sub>pop&gt;0.8</sub> Utilisateur).`},
+    {els:tree(N('pa','<b>Project</b>âge',[N('f','<b>Filter</b>pop &gt; 0.8',[N('pb','<b>Project</b>âge, pop',[N('u','Utilisateur')],'chg',{from:[300,90]})])]),180,580,10,72,170),msg:`On ajoute une projection sous le filtre, qui garde L (âge) et les colonnes du filtre (pop) : les tuples qui montent sont plus petits. Moins important et moins efficace que pousser σ.`}]}
+  w.onq=q=>w.load(q=='merge'?merge():q=='push'?push():proj());w.onq('merge');
+}
+
+}
+</script>
+</body>
+</html>
