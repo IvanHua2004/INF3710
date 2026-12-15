@@ -28,9 +28,30 @@ html{scroll-padding-top:16px}
 .toc{display:grid;gap:4px;margin:14px 0 0;padding:0;list-style:none;font-size:15px}.toc a{color:var(--rd)}
 .toc b{display:block;margin-top:8px;font-size:16px}
 </style>
+<style id="pnav-css">
+.pnav{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;font-size:15px;margin:0 0 28px;padding:0 0 12px;border-bottom:1.5px solid var(--line)}
+.pnav a{color:var(--ink);text-decoration:none;font-weight:600}
+.pnav a:hover,.pnav a:focus-visible{color:var(--wr);text-decoration:underline}
+.pnav .pn-sp{flex:1}
+.pnav .pn-off{color:var(--mute)}
+.pnav-b{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:72px 0 8px;padding-top:20px;border-top:2px solid var(--ink)}
+.pnav-b a{display:block;padding:14px 16px;border:1.5px solid var(--line);border-radius:10px;color:var(--ink);text-decoration:none}
+.pnav-b a:hover,.pnav-b a:focus-visible{border-color:var(--ink)}
+.pnav-b small{display:block;color:var(--mute);font-size:14px}
+.pnav-b .pn-next{text-align:right}
+</style>
 </head>
 <body>
 <main>
+<!--pnav:start-->
+<nav class="pnav" aria-label="Navigation entre les séances">
+<a href="index.html">← Sommaire</a>
+<span class="pn-sp"></span>
+<a href="seance9-10.html" rel="prev">‹ Séances 9 et 10</a>
+<a href="exercices.html" rel="next">Examen final ›</a>
+</nav>
+<!--pnav:end-->
+
 <h1>INF3710 · Séance 11<br>Optimisation des requêtes</h1>
 <p class="lead">Pour une même requête, il existe <b>beaucoup de plans</b> équivalents. L'optimiseur doit en choisir un <b>raisonnablement bon</b>. Pour ça, il estime le <b>coût</b> de chaque plan, ce qui demande d'estimer la <b>cardinalité</b> (le nombre de tuples) de chaque étape.</p>
 <div class="rule">Dans les animations : <span class="rd">bleu = ce qu'on regarde</span>, <span class="wr">rouge = changement ou problème</span>, <mark style="background:var(--hit)">jaune = résultat</mark>. Utilise <b>Suivant</b> ou <b>Lecture auto</b>.</div>
@@ -234,6 +255,12 @@ pour t = 2 … n                          // taille des sous-requêtes
 </div>
 <ul><li>Le <b>modèle de coût</b> n'est pas très critique : un modèle simple (nombre de tuples) suffit.</li><li>L'<b>estimation de cardinalité</b> est très importante, mais extrêmement difficile : c'est toujours du bricolage avec des hypothèses irréalistes (constantes magiques, uniformité, indépendance…).</li><li><b>Conseil du prof :</b> l'optimiseur est important, mais gardez-le simple. Travaillez très fort sur le processeur de requêtes et le stockage, et optimisez-les sans relâche.</li></ul>
 <p class="mute" style="font-size:14px">Référence des diapos : Leis et al., <i>Query Optimization Through the Looking Glass, and What We Found Running the Join Order Benchmark</i>, VLDBJ 2018.</p>
+<!--pnavb:start-->
+<nav class="pnav-b" aria-label="Page précédente et suivante">
+<a href="seance9-10.html" rel="prev"><small>‹ Précédent</small>Séances 9 et 10 · Transactions</a>
+<a class="pn-next" href="exercices.html" rel="next"><small>Suivant ›</small>Examen final · Exercices</a>
+</nav>
+<!--pnavb:end-->
 </main>
 <script>
 {

@@ -28,9 +28,30 @@ html{scroll-padding-top:16px}
 .toc{display:grid;gap:4px;margin:14px 0 0;padding:0;list-style:none;font-size:15px}.toc a{color:var(--rd)}
 .toc b{display:block;margin-top:8px;font-size:16px}
 </style>
+<style id="pnav-css">
+.pnav{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;font-size:15px;margin:0 0 28px;padding:0 0 12px;border-bottom:1.5px solid var(--line)}
+.pnav a{color:var(--ink);text-decoration:none;font-weight:600}
+.pnav a:hover,.pnav a:focus-visible{color:var(--wr);text-decoration:underline}
+.pnav .pn-sp{flex:1}
+.pnav .pn-off{color:var(--mute)}
+.pnav-b{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:72px 0 8px;padding-top:20px;border-top:2px solid var(--ink)}
+.pnav-b a{display:block;padding:14px 16px;border:1.5px solid var(--line);border-radius:10px;color:var(--ink);text-decoration:none}
+.pnav-b a:hover,.pnav-b a:focus-visible{border-color:var(--ink)}
+.pnav-b small{display:block;color:var(--mute);font-size:14px}
+.pnav-b .pn-next{text-align:right}
+</style>
 </head>
 <body>
 <main>
+<!--pnav:start-->
+<nav class="pnav" aria-label="Navigation entre les séances">
+<a href="index.html">← Sommaire</a>
+<span class="pn-sp"></span>
+<a href="seance11.html" rel="prev">‹ Séance 11</a>
+<span class="pn-off">Suivant ›</span>
+</nav>
+<!--pnav:end-->
+
 <h1>INF3710 · Exercices de préparation<br>à l'examen final</h1>
 <p class="lead">Les 5 questions, avec une solution expliquée pour chacune. <b>Essaie d'abord</b>, puis ouvre la solution. Les questions 2, 4 et 5 ont des animations pas à pas.</p>
 <div class="rule">Schéma utilisé partout : <b>Car</b>(<u>license_plate</u>, model, color, daily_price) · <b>Customer</b>(<u>cust_id</u>, name, city, age) · <b>Rents</b>(<u>rent_id</u>, cust_id, license_plate, start_date, num_days). Clés étrangères : Rents.cust_id → Customer, Rents.license_plate → Car.</div>
@@ -288,6 +309,12 @@ COMMIT;</pre>
 <p><b>ii.</b> En cours à la panne : <b>T1 et T3</b> (T2 a validé, T4 a été annulée).<br><b>iii.</b> Enregistrements ajoutés, dans l'ordre : <b>&lt;T3, Abort&gt;</b> puis <b>&lt;T1, Abort&gt;</b>.</p>
 <p class="mute" style="font-size:15px">Comme dans l'exemple du cours (T3, abort), on considère que les effets de T4 avaient déjà été annulés avant son &lt;T4, Abort&gt; : à cet enregistrement, D et B reprennent les valeurs d'avant T4 (42 et 34). L'exemple du cours n'ajoute au journal que les enregistrements Abort ; si ton prof demande aussi de journaliser chaque valeur restaurée (« répéter l'histoire »), ajoute-les avant chaque Abort.</p>
 </details>
+<!--pnavb:start-->
+<nav class="pnav-b" aria-label="Page précédente et suivante">
+<a href="seance11.html" rel="prev"><small>‹ Précédent</small>Séance 11 · Optimisation des requêtes</a>
+<a class="pn-next" href="index.html"><small>Retour ›</small>Sommaire</a>
+</nav>
+<!--pnavb:end-->
 </main>
 <script>
 {

@@ -24,9 +24,30 @@ pre{font-family:ui-monospace,Menlo,monospace;font-size:14px;line-height:1.5;back
 html{scroll-padding-top:16px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
+<style id="pnav-css">
+.pnav{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;font-size:15px;margin:0 0 28px;padding:0 0 12px;border-bottom:1.5px solid var(--line)}
+.pnav a{color:var(--ink);text-decoration:none;font-weight:600}
+.pnav a:hover,.pnav a:focus-visible{color:var(--wr);text-decoration:underline}
+.pnav .pn-sp{flex:1}
+.pnav .pn-off{color:var(--mute)}
+.pnav-b{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:72px 0 8px;padding-top:20px;border-top:2px solid var(--ink)}
+.pnav-b a{display:block;padding:14px 16px;border:1.5px solid var(--line);border-radius:10px;color:var(--ink);text-decoration:none}
+.pnav-b a:hover,.pnav-b a:focus-visible{border-color:var(--ink)}
+.pnav-b small{display:block;color:var(--mute);font-size:14px}
+.pnav-b .pn-next{text-align:right}
+</style>
 </head>
 <body>
 <main>
+<!--pnav:start-->
+<nav class="pnav" aria-label="Navigation entre les séances">
+<a href="index.html">← Sommaire</a>
+<span class="pn-sp"></span>
+<a href="seance7.html" rel="prev">‹ Séance 7</a>
+<a href="seance9-10.html" rel="next">Séances 9 et 10 ›</a>
+</nav>
+<!--pnav:end-->
+
 
 <style>
 .lead{font-size:20px;max-width:62ch}
@@ -272,6 +293,12 @@ Phase 2 : pour i = 1, …, k :
 <div class="card"><h3>Basée sur les coûts</h3><ol style="margin:0;padding-left:20px"><li>Énumérer les traductions possibles en plans physiques.</li><li>Estimer le coût (E/S) de chacune.</li><li>Choisir celle au coût minimum.</li></ol><p style="margin:8px 0 0;font-size:15px" class="mute">La prochaine leçon : l'optimisation basée sur les coûts pour choisir le plan logique.</p></div>
 <div class="card"><h3>Basée sur des règles</h3><ul><li>Toujours préférer les IndexScans si possible.</li><li>Les jointures d'égalité sont des HashJoins, sauf si les tables sont déjà triées : alors SortMerge Join.</li><li>Les autres jointures sont des NestedLoopJoins, etc.</li></ul><p style="margin:8px 0 0;font-size:15px" class="mute">Les coûts d'E/S servent à établir ces règles.</p></div>
 </div>
+<!--pnavb:start-->
+<nav class="pnav-b" aria-label="Page précédente et suivante">
+<a href="seance7.html" rel="prev"><small>‹ Précédent</small>Séance 7 · Intro aux index</a>
+<a class="pn-next" href="seance9-10.html" rel="next"><small>Suivant ›</small>Séances 9 et 10 · Transactions</a>
+</nav>
+<!--pnavb:end-->
 </main>
 
 <script>

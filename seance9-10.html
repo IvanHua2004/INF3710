@@ -28,9 +28,30 @@ html{scroll-padding-top:16px}
 .toc{display:grid;gap:4px;margin:14px 0 0;padding:0;list-style:none;font-size:15px}.toc a{color:var(--rd)}
 .toc b{display:block;margin-top:8px;font-size:16px}
 </style>
+<style id="pnav-css">
+.pnav{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;font-size:15px;margin:0 0 28px;padding:0 0 12px;border-bottom:1.5px solid var(--line)}
+.pnav a{color:var(--ink);text-decoration:none;font-weight:600}
+.pnav a:hover,.pnav a:focus-visible{color:var(--wr);text-decoration:underline}
+.pnav .pn-sp{flex:1}
+.pnav .pn-off{color:var(--mute)}
+.pnav-b{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:72px 0 8px;padding-top:20px;border-top:2px solid var(--ink)}
+.pnav-b a{display:block;padding:14px 16px;border:1.5px solid var(--line);border-radius:10px;color:var(--ink);text-decoration:none}
+.pnav-b a:hover,.pnav-b a:focus-visible{border-color:var(--ink)}
+.pnav-b small{display:block;color:var(--mute);font-size:14px}
+.pnav-b .pn-next{text-align:right}
+</style>
 </head>
 <body>
 <main>
+<!--pnav:start-->
+<nav class="pnav" aria-label="Navigation entre les séances">
+<a href="index.html">← Sommaire</a>
+<span class="pn-sp"></span>
+<a href="seance8.html" rel="prev">‹ Séance 8</a>
+<a href="seance11.html" rel="next">Séance 11 ›</a>
+</nav>
+<!--pnav:end-->
+
 <h1>INF3710 · Séances 9 et 10<br>Transactions</h1>
 <p class="lead">Une <b>transaction</b> est un groupe d'opérations qui se comporte comme <b>une seule unité</b> : tout réussit, ou rien. On voit pourquoi on en a besoin (concurrence, pannes), ce que le SGBD garantit (ACID), puis comment il le fait (sérialisabilité, verrous, journal).</p>
 <div class="rule">Dans les animations : <span class="rd">bleu = lecture / verrou</span>, <span class="wr">rouge = écriture ou problème</span>, <mark style="background:var(--hit)">jaune = résultat</mark>. Utilise <b>Suivant</b> ou <b>Lecture auto</b>.</div>
@@ -336,6 +357,12 @@ COMMIT TRANSACTION</pre>
 <div class="card"><h3>Contrôle de la concurrence</h3><ul><li>Le 2PL garantit un historique sérialisable par conflit.</li><li>Problème : les interblocages.</li></ul></div>
 <div class="card"><h3>Récupération</h3><ul><li>Fonctionnement normal : WAL, pas de force, vol.</li><li>Après une panne : d'abord réexécuter (vers l'avant), puis annuler (vers l'arrière).</li></ul></div>
 </div>
+<!--pnavb:start-->
+<nav class="pnav-b" aria-label="Page précédente et suivante">
+<a href="seance8.html" rel="prev"><small>‹ Précédent</small>Séance 8 · Traitement des requêtes</a>
+<a class="pn-next" href="seance11.html" rel="next"><small>Suivant ›</small>Séance 11 · Optimisation des requêtes</a>
+</nav>
+<!--pnavb:end-->
 </main>
 <script>
 {
